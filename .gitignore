@@ -1,82 +1,59 @@
-# Python
+# ---- Python ----
 __pycache__/
 *.py[cod]
-*$py.class
-*.so
-.Python
-build/
-develop-eggs/
-dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
 *.egg-info/
-.installed.cfg
-*.egg
-
-# Virtual Environment
+.eggs/
+.venv/
 venv/
-env/
-ENV/
-.venv
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+/backend/build/
+/backend/dist/
 
-# IDE
-.vscode/
-.idea/
-*.swp
-*.swo
-*~
+# ---- Node / frontend ----
+node_modules/
+/frontend/build/
+/frontend/.svelte-kit/
+/frontend/coverage/
+/frontend/test-results/
+/frontend/playwright-report/
 
-# Jupyter Notebook
-.ipynb_checkpoints
+# ---- Runtime data (never commit) ----
+/data/
+/pretrained/
+/legacy/streamlit/uploads/
+/legacy/streamlit/models/
+/legacy/streamlit/runs/
 
-# Environment variables
-.env
-!.env.example
-
-# Model files (large files)
+# Model artifacts anywhere
 *.h5
 *.pkl
+*.joblib
 *.pt
 *.pth
 *.onnx
-*.pb
 
-# Except pretrained models in specific folders
-!image_pretrain_model/*.h5
-!yolo_pretrain_model/*.pt
+# ---- Environment / secrets ----
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
 
-# Training outputs
-runs/
-outputs/
-logs/
-checkpoints/
+# ---- Tooling output ----
+/graphify-out/
+.impeccable/config.local.json
 
-# Data files
-*.csv
-*.xlsx
-*.json
-!config/*.yaml
-!config/*.json
-
-# OS
+# ---- IDE / OS ----
+.vscode/
+.idea/
+*.swp
 .DS_Store
 Thumbs.db
 desktop.ini
 
-# Streamlit
-.streamlit/secrets.toml
-
-# Docker
-.dockerignore
-
-# Temporary files
-*.tmp
-*.temp
+# ---- Misc ----
 *.log
+*.tmp

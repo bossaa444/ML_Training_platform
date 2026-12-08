@@ -90,7 +90,7 @@ def create_transfer_learning_model(base_model_name, num_classes, img_size=(224, 
     from pathlib import Path
     
     # Define local weights directory
-    weights_dir = Path(__file__).parent.parent / "image_pretrain_model"
+    weights_dir = Path(__file__).resolve().parents[3] / "pretrained" / "image"
     
     # Map model names to weight files
     weights_files = {

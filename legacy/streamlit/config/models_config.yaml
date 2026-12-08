@@ -1,0 +1,263 @@
+tabular:
+  default:
+    test_size: 0.2
+    random_state: 42
+    validation_split: 0.2
+  classification:
+    logistic_regression:
+      max_iter: 1000
+      C: 1.0
+      solver: lbfgs
+    random_forest:
+      n_estimators: 100
+      max_depth: 20
+      min_samples_split: 2
+      min_samples_leaf: 1
+    gradient_boosting:
+      n_estimators: 100
+      learning_rate: 0.1
+      max_depth: 3
+    xgboost:
+      n_estimators: 100
+      learning_rate: 0.1
+      max_depth: 6
+      eval_metric: logloss
+    lightgbm:
+      n_estimators: 100
+      learning_rate: 0.1
+      num_leaves: 31
+      verbose: -1
+    catboost:
+      iterations: 100
+      learning_rate: 0.1
+      depth: 6
+      verbose: 0
+    svm:
+      C: 1.0
+      kernel: rbf
+      gamma: scale
+    knn:
+      n_neighbors: 5
+      weights: uniform
+    neural_network:
+      hidden_layers:
+      - 128
+      - 64
+      dropout: 0.3
+      epochs: 100
+      batch_size: 32
+      learning_rate: 0.001
+      early_stopping_patience: 10
+  regression:
+    linear_regression: {}
+    ridge:
+      alpha: 1.0
+    lasso:
+      alpha: 1.0
+    elastic_net:
+      alpha: 1.0
+      l1_ratio: 0.5
+    random_forest:
+      n_estimators: 100
+      max_depth: 20
+      min_samples_split: 2
+    gradient_boosting:
+      n_estimators: 100
+      learning_rate: 0.1
+      max_depth: 3
+    xgboost:
+      n_estimators: 100
+      learning_rate: 0.1
+      max_depth: 6
+    lightgbm:
+      n_estimators: 100
+      learning_rate: 0.1
+      num_leaves: 31
+      verbose: -1
+    neural_network:
+      hidden_layers:
+      - 128
+      - 64
+      dropout: 0.3
+      epochs: 100
+      batch_size: 32
+      learning_rate: 0.001
+image:
+  default:
+    img_size:
+    - 224
+    - 224
+    test_size: 0.2
+    validation_split: 0.2
+    batch_size: 32
+    epochs: 10
+  models:
+    mobilenetv2:
+      weights: imagenet
+      trainable: false
+      fine_tune: false
+      learning_rate: 0.001
+    resnet50:
+      weights: imagenet
+      trainable: false
+      fine_tune: false
+      learning_rate: 0.001
+    efficientnetb0:
+      weights: imagenet
+      trainable: false
+      fine_tune: false
+      learning_rate: 0.001
+    custom_cnn:
+      filters:
+      - 32
+      - 64
+      - 128
+      kernel_size: 3
+      pool_size: 2
+      dense_units: 128
+      dropout: 0.5
+      learning_rate: 0.001
+  retrain:
+    epochs: 10
+    learning_rate: 0.0005
+    early_stopping_patience: 5
+text:
+  default:
+    test_size: 0.2
+    max_features: 5000
+  tfidf:
+    ngram_range:
+    - 1
+    - 2
+    min_df: 1
+    max_df: 1.0
+    use_idf: true
+  models:
+    logistic_regression:
+      max_iter: 1000
+      C: 1.0
+    random_forest:
+      n_estimators: 100
+      max_depth: 20
+    svm:
+      C: 1.0
+      kernel: rbf
+    naive_bayes:
+      alpha: 1.0
+  bert:
+    model_name: bert-base-multilingual-cased
+    max_length: 128
+    epochs: 3
+    batch_size: 16
+    learning_rate: 2.0e-05
+audio:
+  default:
+    sample_rate: 22050
+    duration: null
+    test_size: 0.2
+  features:
+    mfcc:
+      n_mfcc: 13
+      enabled: true
+    spectral:
+      enabled: true
+    chroma:
+      enabled: true
+    zcr:
+      enabled: true
+  models:
+    random_forest:
+      n_estimators: 100
+      max_depth: 20
+    svm:
+      C: 1.0
+      kernel: rbf
+    gradient_boosting:
+      n_estimators: 100
+      learning_rate: 0.1
+signal:
+  default:
+    test_size: 0.2
+    sampling_rate: null
+  features:
+    time_domain:
+    - mean
+    - std
+    - var
+    - min
+    - max
+    - rms
+    - peak_to_peak
+    - crest_factor
+    - skewness
+    - kurtosis
+    frequency_domain:
+    - dominant_freq
+    - spectral_energy
+    - spectral_entropy
+  models:
+    random_forest:
+      n_estimators: 100
+      max_depth: 20
+    svm:
+      C: 1.0
+      kernel: rbf
+    isolation_forest:
+      n_estimators: 100
+      contamination: 0.1
+object_detection:
+  default:
+    conf_threshold: 0.25
+    iou_threshold: 0.45
+    max_det: 300
+  models:
+    yolov8n:
+      file: yolov8n.pt
+      size: nano
+      speed: fastest
+      accuracy: good
+    yolov8s:
+      file: yolov8s.pt
+      size: small
+      speed: fast
+      accuracy: better
+    yolov8m:
+      file: yolov8m.pt
+      size: medium
+      speed: medium
+      accuracy: best
+  fine_tune:
+    epochs: 50
+    batch_size: 16
+    learning_rate: 0.001
+    patience: 10
+    save_period: 10
+training:
+  gpu:
+    enabled: true
+    memory_growth: true
+    mixed_precision: false
+  callbacks:
+    early_stopping:
+      enabled: true
+      patience: 10
+      restore_best_weights: true
+    reduce_lr:
+      enabled: false
+      factor: 0.5
+      patience: 5
+      min_lr: 1.0e-05
+    model_checkpoint:
+      enabled: true
+      save_best_only: true
+ui:
+  charts:
+    figsize:
+    - 10
+    - 6
+    dpi: 100
+    style: seaborn
+  display:
+    max_rows: 100
+    precision: 4
+    show_progress: true

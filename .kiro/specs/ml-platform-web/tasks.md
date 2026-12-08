@@ -1,0 +1,119 @@
+# Implementation Plan: ML Training Platform (Web App, v1 Tabular)
+
+หมายเหตุ Impeccable: ไม่มี design hook อัตโนมัติสำหรับ Kiro หลังแก้ไฟล์ UI ทุกครั้งให้รัน `.kiro/skills/impeccable/scripts/impeccable.cmd detect --json --changed` เอง\n\nEnvironment notes: Windows + PowerShell (บล็อกสคริปต์ `.ps1` ให้ใช้ `cmd /c`), Node อยู่ที่
+`E:\nocodb-mysql\nodejs.22.22.2_LTS\` ไม่อยู่ใน PATH, Python 3.11.8, output ของ terminal มักหาย ให้ redirect ลงไฟล์ log แล้วอ่านไฟล์
+
+- [x] 1. จัดโครงสร้างโปรเจคและแก้ `.gitignore` (เสร็จ, branch `refactor/structure`, ยังไม่ commit)
+  - [x] 1.1 สร้าง branch `refactor/structure`
+  - [x] 1.2 ย้ายแอปเดิมไป `legacy/streamlit/` (app, modules, utils, model_guide, .streamlit, requirements, Dockerfile, compose, .env.example) ด้วย `git mv`
+  - [x] 1.3 ย้ายตัวอย่างไป `samples/{images,audio,signal}` และคู่มือไป `docs/guides/`
+  - [x] 1.4 เลิก track โมเดล pretrained แล้วย้ายไป `pretrained/{image,yolo}`
+  - [x] 1.5 เขียน `.gitignore`, `.dockerignore`, `.editorconfig`, `.pre-commit-config.yaml` ใหม่
+  - [x] 1.6 คัดลอก `config/models.yaml` สำหรับระบบใหม่ และแก้ path pretrained ใน `legacy/streamlit/modules/{object_detection,image_model}.py`
+  - [x] 1.7 เขียน `scripts/download_pretrained.py` (แก้ bug ของ argparse แล้ว แต่ยังไม่ได้ทดสอบรันซ้ำ)
+  - [x] 1.8 ทดสอบ `python scripts/download_pretrained.py --list`
+  - [x] 1.9 ลบ `package.json`, `package-lock.json`, `node_modules/` ที่ root หลังยืนยันว่า launcher `impeccable.cmd engine-probe` ทำงานได้เอง (ยืนยันแล้ว: engine อยู่ที่ `~/.impeccable/bin/0.1.36/`)
+  - [x] 1.10 ลบ `.cursor/` (พบว่า hook ของ Impeccable ต่อสายไว้ที่ `.cursor` ที่เดียว Kiro ไม่มี hook อัตโนมัติ ดูหมายเหตุด้านล่าง)
+  - [x] 1.11 เขียน `docs/architecture.md` (โครงสร้างและ conventions) และอัปเดต `README.md`
+  - [x] 1.12 ลบ `scripts/_task1_move.ps1` (สคริปต์ชั่วคราว)
+  - [x] 1.13 ตรวจ path config ของ legacy (ชี้ `legacy/streamlit/config/` ถูกต้องอยู่แล้ว ไม่ต้องแก้)
+  - [x] 1.14 rebuild graphify ด้วย `graphify update . --force` (2,064 nodes, 127 communities)
+  - [x] 1.15 ตรวจ: `streamlit run legacy/streamlit/app.py` เปิดได้ (ถ้ามี dependency) และ `git check-ignore` ยืนยัน `frontend/src/lib/x.ts`, `frontend/package.json` ไม่ถูก ignore แต่ `data/x`, `pretrained/x` ถูก ignore
+  - _Requirements: 11.1, 11.6, 11.7_
+
+- [ ] 2. โครงโปรเจคใหม่ + ระบบทดสอบ + Docker
+  - สร้าง FastAPI app factory, `pydantic-settings`, `/api/health`, pytest, ruff, mypy
+  - สร้าง SvelteKit + TS + adapter-static + vitest, eslint, prettier, svelte-check
+  - ให้ FastAPI เสิร์ฟไฟล์ build ของ frontend
+  - เขียน `deploy/Dockerfile` (multi-stage: node build แล้ว python:3.11-slim), `docker-compose.yml`, `docker-compose.gpu.yml`
+  - เพิ่ม `scripts/dev.ps1` และ `dev.sh`
+  - Tests: pytest สำหรับ health, vitest สำหรับ component แสดงสถานะ
+  - Demo: `docker compose -f deploy/docker-compose.yml up` แล้วหน้าเว็บแสดงว่า API พร้อมใช้งาน
+  - _Requirements: 10.1, 10.2, 10.3, 11.5_
+
+- [ ] 3. /impeccable init + design direction + app shell 3 ภาษา
+  - รัน `impeccable context` แล้วทำ `/impeccable init` โดยใช้ requirements เป็นหลักฐาน ถามผู้ใช้เฉพาะเรื่องที่ขาด (ผู้ใช้หลัก, จุดต่างของผลิตภัณฑ์, ข้อจำกัด)
+  - `/impeccable shape` app shell (เมนูด้านข้าง, header, ตัวเลือกภาษา, ธีมสว่าง/มืด) และสร้าง `tokens.css`
+  - ทำ i18n จาก JSON โดยใช้ข้อความจาก `legacy/streamlit/utils/languages.py` และใส่ route ว่างสำหรับ Datasets, Experiments, Connectors, Jobs, System
+  - Tests: key ครบทั้ง 3 ภาษา, จำภาษาใน localStorage
+  - Demo: สลับภาษาและธีมได้ ไม่มี finding ค้างจาก design hook
+  - _Requirements: 9.1, 9.2, 9.4, 9.5_
+
+- [ ] 4. ระบบคิวงานเบื้องหลัง + progress realtime
+  - ตาราง `jobs` ผ่าน Alembic, worker แยก process ดึงงานแบบ atomic, ตั้งจำนวนงานพร้อมกันได้ (ค่าเริ่มต้น 1)
+  - ยกเลิกงานได้, กู้งานค้างตอน worker เริ่มใหม่, SSE `/api/jobs/{id}/events`, หน้า Jobs (shape ก่อน), งานตัวอย่าง `sleep`
+  - Tests: ไม่ดึงงานซ้ำ, ยกเลิกได้, กู้งานค้างได้, ลำดับ event ของ SSE ถูกต้อง
+  - Demo: progress วิ่ง ปิดแท็บแล้วเปิดใหม่งานยังรันต่อ และยกเลิกได้
+  - _Requirements: 4.1, 4.2, 4.3, 4.4, 4.5, 4.6_
+
+- [ ] 5. อัปโหลด CSV แบบ streaming เป็น Parquet
+  - อัปโหลดเป็นท่อน, จำกัดขนาด, ตรวจนามสกุลและเนื้อหา
+  - งาน ingest ใช้ DuckDB `read_csv` เขียน Parquet พร้อม schema และจำนวนแถว
+  - ตาราง `datasets` และ `dataset_versions`, หน้ารายการ dataset และหน้าอัปโหลด
+  - Tests: CSV 1 ล้านแถวใช้ RAM ต่ำกว่าเพดาน, encoding ไทย (UTF-8, cp874), CSV เสียได้ error ที่อ่านเข้าใจ
+  - Demo: อัปโหลด CSV ใหญ่ เห็น progress แล้ว dataset ขึ้นในรายการ
+  - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6_
+
+- [ ] 6. Dataset explorer (preview, profile, charts)
+  - preview แบบแบ่งหน้า เรียงและกรองได้ด้วย DuckDB ที่ใช้ parameter
+  - งาน profile (ชนิด, ค่าว่าง, distinct, min/max/mean, histogram, ค่าที่พบบ่อย, correlation)
+  - ตาราง virtual scroll, แผงสรุปคอลัมน์, ECharts (shape ก่อน)
+  - Tests: profile ตรงกับ pandas บนข้อมูลเล็ก, ปฏิเสธค่ากรองอันตราย, ตอบทันเวลาบนข้อมูล 1 ล้านแถว
+  - Demo: เลื่อนดูข้อมูล 1 ล้านแถวได้ลื่น กรองเรียงได้ และดูกราฟการกระจายได้
+  - _Requirements: 2.1, 2.2, 2.3, 2.4_
+
+- [ ] 7. Data preparation recipes
+  - ขั้นตอน: ลบคอลัมน์, เปลี่ยนชนิด, เติมค่าว่าง, กรอง, ลบแถวซ้ำ, สูตรแบบจำกัด แปลงเป็น SQL แบบ lazy
+  - preview ทีละขั้น, บันทึกเป็น version ใหม่ผ่านงานเบื้องหลัง, recipe JSON นำไปใช้ซ้ำได้
+  - Tests: แต่ละขั้นตอน, ผลเหมือนเดิมทุกครั้ง, ไม่ทับ version เดิม
+  - Demo: แก้ข้อมูลแล้วเห็น preview และบันทึกได้ version 2
+  - _Requirements: 3.1, 3.2, 3.3_
+
+- [ ] 8. แกนการเทรน (backend)
+  - ย้ายรายชื่อโมเดล, hyperparameter, `get_model_recommendation` จาก legacy มาเป็นฟังก์ชันล้วน
+  - sklearn `Pipeline` (imputing, scaling, encoding), ตรวจ GPU, สุ่มตัวอย่าง stratified เมื่อเกินงบ RAM
+  - joblib + hash + metadata, ตาราง `experiments` และ `runs`, อ่านค่าเริ่มต้นจาก `config/models.yaml`, ใช้ sklearn MLP แทน Keras
+  - Tests: ทุกโมเดลเทรนได้ (clf/reg), metrics ถูก, seed เดิมได้ผลเดิม, ไม่มี GPU ก็ทำงานได้, ไฟล์ที่ถูกแก้โหลดไม่ได้
+  - Demo: สั่งเทรนผ่าน FastAPI docs แล้วได้ run พร้อม metrics
+  - _Requirements: 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 6.2, 6.3_
+
+- [ ] 9. UI ตั้งค่าการเทรนและผลลัพธ์
+  - ฟอร์ม (dataset version, เป้าหมาย, ชนิดปัญหา, โมเดลพร้อมคำแนะนำ, test size, seed, โหมดขั้นสูง)
+  - progress/log realtime, หน้าผลลัพธ์ (metrics, confusion matrix, feature importance, residual, ROC) shape ก่อน
+  - Tests: ตรวจค่าในฟอร์ม, component แสดงผล, e2e ตั้งแต่อัปโหลดจนเห็นผล
+  - Demo: อัปโหลด เทรน แล้วเห็นผลลัพธ์
+  - _Requirements: 5.1, 5.2, 5.7, 9.4_
+
+- [ ] 10. เปรียบเทียบการทดลอง + ใช้งานโมเดล
+  - ตาราง run ที่กรอง/เรียงได้, เทียบหลาย run, ดาวน์โหลดโมเดล
+  - งาน batch predict และ `POST /api/models/{id}/predict`
+  - Tests: ผล predict ตรงกับตอนประเมิน, คอลัมน์ไม่ตรงได้ error ชัดเจน, batch ใหญ่ไม่เกินเพดาน RAM
+  - Demo: เทียบ 3 run แล้ว predict ไฟล์ใหม่และดาวน์โหลดผลได้
+  - _Requirements: 6.1, 6.4, 6.5, 6.6_
+
+- [ ] 11. Connectors (DB, REST API, server files)
+  - ฐานข้อมูลผ่าน SQLAlchemy (ทดสอบเชื่อมต่อ, SELECT แบบอ่านอย่างเดียว, ดึงเป็นท่อนลง Parquet)
+  - REST JSON (แบ่งหน้า, header auth, แปลงให้แบน), ไฟล์บน server จากโฟลเดอร์ allowlist และกัน path traversal
+  - เข้ารหัส credential ด้วย key จาก env, ดึงแต่ละครั้งได้ dataset version ใหม่และ refresh ได้
+  - Tests: SQLite ในเครื่อง, mock API server, path traversal, credential ไม่หลุดใน log หรือ response
+  - Demo: query ฐานข้อมูลแล้วได้ dataset ที่สำรวจและเทรนต่อได้
+  - _Requirements: 7.1, 7.2, 7.3, 7.4, 7.5_
+
+- [ ] 12. Login แบบง่าย + หน้าสถานะระบบ (ข้ามได้ถ้าผู้ใช้เปลี่ยนใจ)
+  - บัญชีทุกคนเท่ากัน, สร้างบัญชีแรกตอนติดตั้ง, Argon2, session cookie, จำกัดการ login ผิด
+  - บันทึกผู้ใช้ใน jobs/runs, หน้า System ย้ายจาก `legacy/streamlit/utils/resource_monitor.py`
+  - Tests: ทุก endpoint ต้อง login ยกเว้น health, session หมดอายุ, จำกัดการ login ผิด
+  - Demo: login แล้วเห็นชื่อตัวเองใน run และเห็นสถานะเครื่องในหน้า System
+  - _Requirements: 8.1, 8.2, 8.3, 8.4, 8.5, 8.6_
+
+- [ ] 13. พร้อมใช้งานจริง + ขัด UI
+  - ลบ dataset/โมเดลเก่า, แสดงการใช้ดิสก์, backup SQLite, log แบบมีโครงสร้าง, error ที่อ่านเข้าใจได้ทั้ง 3 ภาษา
+  - `/impeccable critique`, `audit`, `polish` หน้าหลัก
+  - ทดสอบโหลด 5-10 ล้านแถวกับผู้ใช้ 5 คน
+  - เขียน README ใหม่ (ติดตั้ง, backup, config)
+  - Tests: ทุกเทสผ่าน, ไม่เกินเพดาน RAM, ไม่มี finding ระดับสำคัญจาก audit
+  - Demo: ติดตั้งบนเครื่องใหม่ด้วย docker compose แล้วใช้งานได้ครบทุกขั้น
+  - _Requirements: 9.4, 10.4, 10.5, 10.6_
+
+## รอบถัดไป (หลัง v1)
+ข้อความ, ภาพ, เสียง/สัญญาณ, YOLO โดยใช้คิวงานและ dataset registry เดิม และเพิ่มการเทรนแบบ external memory

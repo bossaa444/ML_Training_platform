@@ -260,7 +260,7 @@ def handle_object_detection(problem_type=None, sidebar=None, lang="th"):
         
         # Show model path info
         from pathlib import Path
-        yolo_dir = Path(__file__).parent.parent / "yolo_pretrain_model"
+        yolo_dir = Path(__file__).resolve().parents[3] / "pretrained" / "yolo"
         model_path = yolo_dir / model_size
         
         if model_path.exists():
@@ -272,9 +272,9 @@ def handle_object_detection(problem_type=None, sidebar=None, lang="th"):
             st.caption(path_info.get(lang, path_info["th"]))
         else:
             path_warning = {
-                "th": f"⚠️ ไม่พบ {model_size} ใน yolo_pretrain_model/",
-                "en": f"⚠️ {model_size} not found in yolo_pretrain_model/",
-                "zh": f"⚠️ 在 yolo_pretrain_model/ 中未找到 {model_size}"
+                "th": f"⚠️ ไม่พบ {model_size} ใน pretrained/yolo/",
+                "en": f"⚠️ {model_size} not found in pretrained/yolo/",
+                "zh": f"⚠️ 在 pretrained/yolo/ 中未找到 {model_size}"
             }
             st.caption(path_warning.get(lang, path_warning["th"]))
         
@@ -437,7 +437,7 @@ def handle_object_detection(problem_type=None, sidebar=None, lang="th"):
                     from pathlib import Path
                     
                     # Try to load from local directory first
-                    yolo_dir = Path(__file__).parent.parent / "yolo_pretrain_model"
+                    yolo_dir = Path(__file__).resolve().parents[3] / "pretrained" / "yolo"
                     local_model_path = yolo_dir / model_size
                     
                     if local_model_path.exists():
@@ -755,7 +755,7 @@ def finetune_yolo_model(base_model, yaml_file, epochs, batch_size, learning_rate
             yaml_path = tmp.name
         
         # Load base model from local directory first
-        yolo_dir = Path(__file__).parent.parent / "yolo_pretrain_model"
+        yolo_dir = Path(__file__).resolve().parents[3] / "pretrained" / "yolo"
         local_model_path = yolo_dir / base_model
         
         if local_model_path.exists():
