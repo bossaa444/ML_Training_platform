@@ -42,6 +42,13 @@ node_modules/
 !.env.example
 .streamlit/secrets.toml
 
+# ---- Throwaway check logs ----
+/backend/_check.log
+/frontend/_check.log
+/frontend/_install.log
+/frontend_create.log
+/scripts/_*
+
 # ---- Tooling output ----
 /graphify-out/
 .impeccable/config.local.json

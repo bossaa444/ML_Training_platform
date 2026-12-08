@@ -8,10 +8,10 @@
 ## โครงสร้าง
 
 ```
-backend/           FastAPI, worker, ตรรกะ ML          (ยังไม่สร้าง: Task 2)
-frontend/          SvelteKit static SPA               (ยังไม่สร้าง: Task 2)
+backend/           FastAPI, worker, ตรรกะ ML
+frontend/          SvelteKit static SPA
 config/            ค่าเริ่มต้นโมเดล
-deploy/            Docker (ยังไม่สร้าง: Task 2)
+deploy/            Dockerfile และ docker compose
 docs/              สถาปัตยกรรมและคู่มือ
 samples/           ข้อมูลตัวอย่าง
 scripts/           สคริปต์ช่วยงาน
@@ -19,6 +19,27 @@ legacy/streamlit/  แอป Streamlit เดิม
 ```
 
 รายละเอียดอยู่ใน [docs/architecture.md](docs/architecture.md)
+
+## รันระบบใหม่
+
+ด้วย Docker (แนะนำ):
+
+```powershell
+docker compose -f deploy/docker-compose.yml up --build
+# เครื่องที่มี NVIDIA GPU เพิ่ม: -f deploy/docker-compose.gpu.yml
+```
+
+แล้วเปิด <http://localhost:8000> ข้อมูลที่ระบบสร้างจะอยู่ใน `data/`
+
+โหมดพัฒนา (ต้องมี Python 3.11 และ Node 22 ขึ้นไป):
+
+```powershell
+cd backend; python -m venv .venv; .\.venv\Scripts\pip install -e ".[dev]"   # ครั้งแรกครั้งเดียว
+cd ..\frontend; npm install                                                  # ครั้งแรกครั้งเดียว
+cd ..; .\scripts\dev.ps1    # เปิด API ที่ :8000 และหน้าเว็บที่ :5173
+```
+
+ตรวจคุณภาพ: `cd backend; ruff check . ; mypy src ; pytest` และ `cd frontend; npm run lint; npm run check; npm test`
 
 ## ใช้แอป Streamlit เดิม (legacy)
 

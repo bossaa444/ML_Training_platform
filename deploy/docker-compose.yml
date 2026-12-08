@@ -1,0 +1,15 @@
+name: mltp
+
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: mltp:dev
+    ports:
+      - "8000:8000"
+    volumes:
+      - ../data:/data
+    environment:
+      MLTP_LOG_LEVEL: ${MLTP_LOG_LEVEL:-INFO}
+    restart: unless-stopped

@@ -1,0 +1,12 @@
+# Use together with the base file on a host with an NVIDIA GPU and the
+# NVIDIA Container Toolkit installed:
+#   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.gpu.yml up
+services:
+  app:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

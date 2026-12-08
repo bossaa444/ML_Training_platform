@@ -1,0 +1,33 @@
+# syntax=docker/dockerfile:1
+
+# ---- Stage 1: build the SvelteKit static app ----
+FROM node:22-slim AS frontend
+WORKDIR /app/frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+RUN npm run build
+
+# ---- Stage 2: Python runtime ----
+FROM python:3.11-slim AS runtime
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    MLTP_DATA_DIR=/data \
+    MLTP_FRONTEND_DIR=/app/frontend/build
+
+WORKDIR /app/backend
+COPY backend/pyproject.toml ./
+COPY backend/src ./src
+RUN pip install --no-cache-dir .
+
+COPY --from=frontend /app/frontend/build /app/frontend/build
+
+RUN useradd --create-home --uid 1000 app && mkdir -p /data && chown app /data
+USER app
+VOLUME ["/data"]
+EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3).status == 200 else 1)"
+
+CMD ["uvicorn", "mltp.main:app", "--host", "0.0.0.0", "--port", "8000"]

@@ -22,11 +22,16 @@
   - _Requirements: 11.1, 11.6, 11.7_
 
 - [ ] 2. โครงโปรเจคใหม่ + ระบบทดสอบ + Docker
-  - สร้าง FastAPI app factory, `pydantic-settings`, `/api/health`, pytest, ruff, mypy
-  - สร้าง SvelteKit + TS + adapter-static + vitest, eslint, prettier, svelte-check
-  - ให้ FastAPI เสิร์ฟไฟล์ build ของ frontend
-  - เขียน `deploy/Dockerfile` (multi-stage: node build แล้ว python:3.11-slim), `docker-compose.yml`, `docker-compose.gpu.yml`
-  - เพิ่ม `scripts/dev.ps1` และ `dev.sh`
+  - [x] 2.1 สร้าง FastAPI app factory, `pydantic-settings`, `/api/health`, pytest, ruff, mypy (ผ่านแล้ว: ruff, format, mypy 8 ไฟล์, pytest 7 เทส)
+  - [x] 2.2 ให้ FastAPI เสิร์ฟไฟล์ build ของ frontend พร้อม fallback ไป `index.html` และกัน path traversal
+  - [x] 2.3 สร้าง SvelteKit (kit 3.x, svelte 5) + TS + adapter-static + vitest + eslint + prettier + svelte-check
+    - หมายเหตุ: SvelteKit 3 ลบ `$lib` ให้ใช้ `#lib` (กำหนดใน `imports` ของ package.json) และเก็บ config ไว้ใน `vite.config.ts` ไม่มี `svelte.config.js`
+  - [x] 2.4 รัน format, lint, check, test, build ของ frontend ให้ผ่าน (prettier+eslint, svelte-check 0 error, vitest 3/3, build สำเร็จ)
+  - [x] 2.4b ทดสอบรวม: FastAPI เสิร์ฟ `frontend/build` จริง (`/`, route ฝั่ง client, asset, `/api/health`, `/api/*` 404 ถูกต้อง)
+  - [x] 2.5 เขียน `deploy/Dockerfile` (multi-stage: node:22-slim build แล้ว python:3.11-slim), `docker-compose.yml`, `docker-compose.gpu.yml`, `.env.example`
+  - [x] 2.6 เพิ่ม `scripts/dev.ps1` และ `dev.sh`
+  - [ ] 2.7 ทดสอบ build image และ `docker compose up` แล้วเปิด `/api/health` กับหน้าเว็บ (ค้าง: `docker compose config` ผ่านแล้ว แต่ Docker Desktop ไม่ได้เปิด จึงยัง build ไม่ได้)
+  - [x] 2.8 ลบ log และสคริปต์ชั่วคราว (`scripts/_*`, `*_check*.log`, `frontend_create.log`) แล้ว commit
   - Tests: pytest สำหรับ health, vitest สำหรับ component แสดงสถานะ
   - Demo: `docker compose -f deploy/docker-compose.yml up` แล้วหน้าเว็บแสดงว่า API พร้อมใช้งาน
   - _Requirements: 10.1, 10.2, 10.3, 11.5_
