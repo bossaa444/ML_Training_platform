@@ -2,7 +2,10 @@
 
 import time
 
+from sqlalchemy import Engine
+
 from mltp.jobs.service import JobService
+from mltp.settings import Settings
 
 
 class JobCancelled(Exception):  # noqa: N818 - reads better as a state than as an error
@@ -19,17 +22,30 @@ class JobFailure(Exception):  # noqa: N818
 
 
 class JobContext:
-    def __init__(self, service: JobService, job_id: int) -> None:
+    def __init__(self, service: JobService, job_id: int, settings: Settings) -> None:
         self._service = service
         self.job_id = job_id
+        self.settings = settings
+
+    @property
+    def engine(self) -> Engine:
+        return self._service.engine
+
+    def cancel_requested(self) -> bool:
+        return self._service.is_cancel_requested(self.job_id)
 
     def check_cancel(self) -> None:
-        if self._service.is_cancel_requested(self.job_id):
+        if self.cancel_requested():
             raise JobCancelled
 
     def progress(self, fraction: float, stage: str | None = None) -> None:
         """Report progress from 0 to 1. This is also where a long job notices a cancel."""
         self.check_cancel()
+        self._service.set_progress(self.job_id, fraction, stage)
+
+    def report(self, fraction: float, stage: str | None = None) -> None:
+        """Report progress without checking for a cancel. Safe to call from a helper thread,
+        where raising JobCancelled would be lost."""
         self._service.set_progress(self.job_id, fraction, stage)
 
     def log(self, line: str) -> None:

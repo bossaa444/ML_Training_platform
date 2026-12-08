@@ -5,11 +5,12 @@ import logging
 from mltp.jobs.context import JobCancelled, JobContext, JobFailure
 from mltp.jobs.registry import REGISTRY
 from mltp.jobs.service import JobService
+from mltp.settings import Settings, get_settings
 
 log = logging.getLogger(__name__)
 
 
-def run_job(service: JobService, job_id: int) -> None:
+def run_job(service: JobService, job_id: int, settings: Settings | None = None) -> None:
     record = service.get(job_id)
     if record is None:
         return
@@ -18,7 +19,7 @@ def run_job(service: JobService, job_id: int) -> None:
         service.fail(job_id, "job.unknown_type", record["type"])
         return
 
-    ctx = JobContext(service, job_id)
+    ctx = JobContext(service, job_id, settings or get_settings())
     try:
         params = job_type.params_model.model_validate(record["params"])
         result = job_type.run(ctx, params)

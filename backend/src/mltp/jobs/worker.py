@@ -10,23 +10,30 @@ from mltp.core.db import make_engine
 from mltp.core.migrate import upgrade_schema
 from mltp.jobs.runner import run_job
 from mltp.jobs.service import JobService
-from mltp.settings import get_settings
+from mltp.settings import Settings, get_settings
 
 log = logging.getLogger(__name__)
 
 
 class Worker:
-    def __init__(self, service: JobService, max_concurrent: int, poll_seconds: float) -> None:
+    def __init__(
+        self,
+        service: JobService,
+        max_concurrent: int,
+        poll_seconds: float,
+        settings: Settings | None = None,
+    ) -> None:
         self.service = service
         self.max_concurrent = max_concurrent
         self.poll_seconds = poll_seconds
+        self.settings = settings
 
     def run_once(self) -> bool:
         """Claim and run one job on this thread. Returns False when nothing was waiting."""
         job_id = self.service.claim(self.max_concurrent)
         if job_id is None:
             return False
-        run_job(self.service, job_id)
+        run_job(self.service, job_id, self.settings)
         return True
 
     def run_forever(self, stop: threading.Event) -> None:
@@ -44,7 +51,7 @@ class Worker:
                     else None
                 )
                 if job_id is not None:
-                    in_flight.add(pool.submit(run_job, self.service, job_id))
+                    in_flight.add(pool.submit(run_job, self.service, job_id, self.settings))
                     continue
                 stop.wait(self.poll_seconds)
             # Leaving the with-block waits for running jobs; a hard kill is handled by recovery.
@@ -54,9 +61,13 @@ def main() -> None:
     settings = get_settings()
     logging.basicConfig(level=settings.log_level)
 
+    for directory in (settings.uploads_dir, settings.datasets_dir, settings.tmp_dir):
+        directory.mkdir(parents=True, exist_ok=True)
     engine = make_engine(settings.db_path)
     upgrade_schema(engine)
-    worker = Worker(JobService(engine), settings.max_concurrent_jobs, settings.worker_poll_seconds)
+    worker = Worker(
+        JobService(engine), settings.max_concurrent_jobs, settings.worker_poll_seconds, settings
+    )
 
     stop = threading.Event()
 

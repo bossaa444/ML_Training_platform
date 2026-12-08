@@ -13,6 +13,7 @@ dependencies = [
   "pydantic-settings>=2.4",
   "sqlalchemy>=2.0",
   "alembic>=1.13",
+  "duckdb>=1.1",
 ]
 
 [project.optional-dependencies]
@@ -52,3 +53,7 @@ python_version = "3.11"
 strict = true
 mypy_path = "src"
 packages = ["mltp"]
+
+[[tool.mypy.overrides]]
+module = ["duckdb", "duckdb.*"]
+ignore_missing_imports = true

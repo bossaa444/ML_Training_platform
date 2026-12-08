@@ -1,0 +1,255 @@
+"""Datasets and their versions.
+
+An upload creates a dataset with version 1 in the ``processing`` state; the ingest job turns it
+``ready`` (or ``failed``). If the job dies without updating the row (the worker was killed), the
+job's own state is used when reading, so a version never stays "processing" forever.
+"""
+
+from collections.abc import Callable, Sequence
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import Engine, func, insert, select, update
+
+from mltp.datasets.tables import PROCESSING, READY, dataset_versions, datasets
+from mltp.jobs.tables import jobs
+
+DETAIL_LIMIT = 2000
+Record = dict[str, Any]
+
+
+def _utcnow() -> datetime:
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
+def _aware(value: datetime | None) -> datetime | None:
+    return value.replace(tzinfo=UTC) if value else None
+
+
+def _new_id(primary_key: Any) -> int:
+    """The id of a row just inserted. An autoincrement key is always returned; the check keeps
+    the types honest."""
+    if primary_key is None:
+        raise RuntimeError("insert did not return a primary key")
+    return int(primary_key[0])
+
+
+def _public_version(row: Any) -> Record:
+    """A version for the API: no server paths, and the status reflects the job if it died."""
+    status = row["status"]
+    error_code = row["error_code"]
+    error_detail = row["error_detail"]
+    if status == PROCESSING and row["job_status"] in ("failed", "cancelled"):
+        status = row["job_status"]
+        error_code = row["job_error_code"]
+        error_detail = row["job_error_detail"]
+    job = None
+    if row["job_id"] is not None and row["job_status"] is not None:
+        job = {
+            "id": row["job_id"],
+            "status": row["job_status"],
+            "progress": row["job_progress"],
+            "stage": row["job_stage"],
+        }
+    return {
+        "id": row["id"],
+        "dataset_id": row["dataset_id"],
+        "version": row["version"],
+        "status": status,
+        "original_filename": row["original_filename"],
+        "source_bytes": row["source_bytes"],
+        "encoding": row["encoding"],
+        "rows": row["rows"],
+        "columns": row["columns"],
+        "size_bytes": row["size_bytes"],
+        "types_inferred": row["types_inferred"],
+        "warnings": row["warnings"] or [],
+        "error_code": error_code,
+        "error_detail": error_detail,
+        "created_at": _aware(row["created_at"]),
+        "ready_at": _aware(row["ready_at"]),
+        "job": job,
+    }
+
+
+class DatasetService:
+    def __init__(self, engine: Engine, clock: Callable[[], datetime] = _utcnow) -> None:
+        self.engine = engine
+        self._now = clock
+
+    # ---- create ----------------------------------------------------------------------
+
+    def create_upload(
+        self,
+        *,
+        name: str,
+        original_filename: str,
+        source_bytes: int,
+        raw_path: str,
+        encoding_choice: str,
+        created_by: str | None = None,
+    ) -> tuple[int, int]:
+        """Create a dataset and its first version. Returns (dataset_id, version_id)."""
+        now = self._now()
+        with self.engine.begin() as conn:
+            dataset_id = _new_id(
+                conn.execute(
+                    insert(datasets).values(name=name[:255], created_by=created_by, created_at=now)
+                ).inserted_primary_key
+            )
+            version_id = _new_id(
+                conn.execute(
+                    insert(dataset_versions).values(
+                        dataset_id=dataset_id,
+                        version=1,
+                        status=PROCESSING,
+                        original_filename=original_filename,
+                        source_bytes=source_bytes,
+                        encoding_choice=encoding_choice,
+                        raw_path=raw_path,
+                        warnings=[],
+                        created_at=now,
+                    )
+                ).inserted_primary_key
+            )
+        return dataset_id, version_id
+
+    def attach_job(self, version_id: int, job_id: int) -> None:
+        with self.engine.begin() as conn:
+            conn.execute(
+                update(dataset_versions)
+                .where(dataset_versions.c.id == version_id)
+                .values(job_id=job_id)
+            )
+
+    # ---- worker side -----------------------------------------------------------------
+
+    def get_version(self, version_id: int) -> Record | None:
+        """The raw row, including server paths. For the ingest job only, never the API."""
+        with self.engine.connect() as conn:
+            row = (
+                conn.execute(select(dataset_versions).where(dataset_versions.c.id == version_id))
+                .mappings()
+                .first()
+            )
+        return dict(row) if row else None
+
+    def mark_ready(
+        self,
+        version_id: int,
+        *,
+        parquet_path: str,
+        rows: int,
+        columns: list[dict[str, str]],
+        size_bytes: int,
+        encoding: str,
+        types_inferred: bool,
+        warnings: Sequence[str],
+    ) -> None:
+        with self.engine.begin() as conn:
+            conn.execute(
+                update(dataset_versions)
+                .where(dataset_versions.c.id == version_id)
+                .values(
+                    status=READY,
+                    parquet_path=parquet_path,
+                    raw_path=None,
+                    rows=rows,
+                    columns=columns,
+                    size_bytes=size_bytes,
+                    encoding=encoding,
+                    types_inferred=types_inferred,
+                    warnings=list(warnings),
+                    error_code=None,
+                    error_detail=None,
+                    ready_at=self._now(),
+                )
+            )
+
+    def mark_failed(
+        self, version_id: int, code: str | None, detail: str | None, status: str = "failed"
+    ) -> None:
+        with self.engine.begin() as conn:
+            conn.execute(
+                update(dataset_versions)
+                .where(dataset_versions.c.id == version_id)
+                .values(
+                    status=status,
+                    raw_path=None,
+                    error_code=code,
+                    error_detail=detail[:DETAIL_LIMIT] if detail else None,
+                )
+            )
+
+    # ---- read ------------------------------------------------------------------------
+
+    def _versions_query(self) -> Any:
+        return select(
+            dataset_versions,
+            jobs.c.status.label("job_status"),
+            jobs.c.progress.label("job_progress"),
+            jobs.c.stage.label("job_stage"),
+            jobs.c.error_code.label("job_error_code"),
+            jobs.c.error_detail.label("job_error_detail"),
+        ).select_from(dataset_versions.outerjoin(jobs, jobs.c.id == dataset_versions.c.job_id))
+
+    def list_datasets(self, limit: int = 50, offset: int = 0) -> tuple[list[Record], int]:
+        with self.engine.connect() as conn:
+            total = conn.execute(select(func.count()).select_from(datasets)).scalar_one()
+            rows = (
+                conn.execute(
+                    select(datasets).order_by(datasets.c.id.desc()).limit(limit).offset(offset)
+                )
+                .mappings()
+                .all()
+            )
+            ids = [r["id"] for r in rows]
+            versions = (
+                conn.execute(
+                    self._versions_query()
+                    .where(dataset_versions.c.dataset_id.in_(ids))
+                    .order_by(dataset_versions.c.dataset_id, dataset_versions.c.version.desc())
+                )
+                .mappings()
+                .all()
+                if ids
+                else []
+            )
+        latest: dict[int, Record] = {}
+        for version in versions:
+            latest.setdefault(version["dataset_id"], _public_version(version))
+        items = [
+            {
+                "id": r["id"],
+                "name": r["name"],
+                "created_by": r["created_by"],
+                "created_at": _aware(r["created_at"]),
+                "latest": latest.get(r["id"]),
+            }
+            for r in rows
+        ]
+        return items, int(total)
+
+    def get_dataset(self, dataset_id: int) -> Record | None:
+        with self.engine.connect() as conn:
+            row = (
+                conn.execute(select(datasets).where(datasets.c.id == dataset_id)).mappings().first()
+            )
+            if row is None:
+                return None
+            versions = (
+                conn.execute(
+                    self._versions_query()
+                    .where(dataset_versions.c.dataset_id == dataset_id)
+                    .order_by(dataset_versions.c.version.desc())
+                )
+                .mappings()
+                .all()
+            )
+        return {
+            "id": row["id"],
+            "name": row["name"],
+            "created_by": row["created_by"],
+            "created_at": _aware(row["created_at"]),
+            "versions": [_public_version(v) for v in versions],
+        }
