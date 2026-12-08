@@ -54,6 +54,16 @@
   - _Requirements: 9.1, 9.2, 9.4, 9.5_
 
 - [ ] 4. ระบบคิวงานเบื้องหลัง + progress realtime
+  - [x] 4.1 backend: ตาราง `jobs` + Alembic (อยู่ใน `src/mltp/migrations/` เพื่อให้ติดไปกับ Docker image), `JobService` (claim แบบ atomic ด้วย UPDATE เดียว, cancel, recover_stale), worker แยก process, SSE, API `/api/jobs`
+  - [x] 4.2 ตรวจ backend: ruff, mypy 24 ไฟล์, pytest 45/45 (รวมเทส 8 thread แย่งงาน 40 งานไม่ซ้ำ, จำกัด 2 งานพร้อมกัน, ยกเลิกกลางงาน, กู้งานค้าง, ลำดับ SSE)
+  - [x] 4.3 frontend: API client, ตัวนับงานบนแถบบน (poll ทุก 5 วิ หยุดเมื่อซ่อนแท็บ), หน้า Jobs (ตาราง + แผงรายละเอียด + log สด), StatusBadge/ProgressBar, ข้อความ 3 ภาษา
+  - [x] 4.4 ตรวจ frontend: lint, svelte-check 0/0, vitest 64/64, build, `impeccable detect` ไม่พบ finding
+  - [x] 4.5 ทดสอบ e2e ด้วย process จริง (API + worker แยกกัน ไม่มี mock): งานรอคิวเมื่อไม่มี worker, ปิด SSE ตอนงานทำไป 33% งานยังรันต่อจนสำเร็จ, ฆ่า worker กลางงานแล้ว worker ใหม่ตั้งงานเป็น failed (`job.worker_restarted`) และคิวที่เหลือทำต่อ, ยกเลิกงานรอคิวและงานที่รันอยู่
+  - [x] 4.6 deploy: เพิ่ม service `worker` ใน `docker-compose.yml` (image เดียวกัน, volume `data/` ร่วมกัน) และย้ายการจอง GPU ไปที่ worker (ยังไม่ได้ทดสอบ รอ Task 13)
+  - [x] 4.7 ถ่ายภาพหน้า Jobs จริงทุกสถานะ (1440x900, 1024x768) จาก API + worker จริง พบและแก้ 3 จุด: หัวคอลัมน์เวลาไม่ชิดขวาตามตัวเลข, งานที่ยกเลิกตอนรอคิวแสดงแถบ 0% ทั้งที่ไม่เคยเริ่ม (แก้แล้ว ตรวจจากภาพ), แผงรายละเอียดอยู่ใต้ตารางที่จอแคบ (เพิ่มการเลื่อนเข้าจอเมื่อเลือกแถว ยังไม่ได้ตรวจจริงเพราะภาพนิ่งและ jsdom แสดงการเลื่อนไม่ได้)
+  - [ ] 4.8 ยังไม่ได้ตรวจ: หน้า Jobs ในธีมมืด/ภาษาอังกฤษ/จีน แบบเห็นภาพ, แผงรายละเอียดที่มี log ยาว, การเลื่อนแผงที่จอแคบ, ใช้งานด้วยแป้นพิมพ์ (ทำใน `/impeccable critique` + `audit` ตอน Task 13)
+  - (หมายเหตุ) worker รันงานด้วย thread ไม่ใช่ process: ยกเลิกได้เฉพาะที่ handler เรียก `ctx.progress()`/`ctx.sleep()` งานฝึกโมเดลใน Task 8 ต้องเรียกเช็คยกเลิกเป็นระยะ หรือแยก subprocess เอง
+  - (หมายเหตุ) `recover_stale` สมมติว่ามี worker ตัวเดียว (ระบุไว้ใน compose แล้ว)
   - ตาราง `jobs` ผ่าน Alembic, worker แยก process ดึงงานแบบ atomic, ตั้งจำนวนงานพร้อมกันได้ (ค่าเริ่มต้น 1)
   - ยกเลิกงานได้, กู้งานค้างตอน worker เริ่มใหม่, SSE `/api/jobs/{id}/events`, หน้า Jobs (shape ก่อน), งานตัวอย่าง `sleep`
   - Tests: ไม่ดึงงานซ้ำ, ยกเลิกได้, กู้งานค้างได้, ลำดับ event ของ SSE ถูกต้อง

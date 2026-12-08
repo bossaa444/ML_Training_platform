@@ -1,0 +1,76 @@
+"""The worker process: ``python -m mltp.jobs.worker`` (or the ``mltp-worker`` command)."""
+
+import logging
+import signal
+import threading
+from concurrent.futures import Future, ThreadPoolExecutor
+from types import FrameType
+
+from mltp.core.db import make_engine
+from mltp.core.migrate import upgrade_schema
+from mltp.jobs.runner import run_job
+from mltp.jobs.service import JobService
+from mltp.settings import get_settings
+
+log = logging.getLogger(__name__)
+
+
+class Worker:
+    def __init__(self, service: JobService, max_concurrent: int, poll_seconds: float) -> None:
+        self.service = service
+        self.max_concurrent = max_concurrent
+        self.poll_seconds = poll_seconds
+
+    def run_once(self) -> bool:
+        """Claim and run one job on this thread. Returns False when nothing was waiting."""
+        job_id = self.service.claim(self.max_concurrent)
+        if job_id is None:
+            return False
+        run_job(self.service, job_id)
+        return True
+
+    def run_forever(self, stop: threading.Event) -> None:
+        recovered = self.service.recover_stale()
+        if recovered:
+            log.warning("marked %s job(s) left running by a previous worker as failed", recovered)
+
+        in_flight: set[Future[None]] = set()
+        with ThreadPoolExecutor(max_workers=self.max_concurrent) as pool:
+            while not stop.is_set():
+                in_flight = {f for f in in_flight if not f.done()}
+                job_id = (
+                    self.service.claim(self.max_concurrent)
+                    if len(in_flight) < self.max_concurrent
+                    else None
+                )
+                if job_id is not None:
+                    in_flight.add(pool.submit(run_job, self.service, job_id))
+                    continue
+                stop.wait(self.poll_seconds)
+            # Leaving the with-block waits for running jobs; a hard kill is handled by recovery.
+
+
+def main() -> None:
+    settings = get_settings()
+    logging.basicConfig(level=settings.log_level)
+
+    engine = make_engine(settings.db_path)
+    upgrade_schema(engine)
+    worker = Worker(JobService(engine), settings.max_concurrent_jobs, settings.worker_poll_seconds)
+
+    stop = threading.Event()
+
+    def _stop(_signum: int, _frame: FrameType | None) -> None:
+        log.info("stop requested; finishing running jobs")
+        stop.set()
+
+    signal.signal(signal.SIGINT, _stop)
+    signal.signal(signal.SIGTERM, _stop)
+
+    log.info("worker started (max %s concurrent)", settings.max_concurrent_jobs)
+    worker.run_forever(stop)
+    engine.dispose()
+
+
+if __name__ == "__main__":
+    main()

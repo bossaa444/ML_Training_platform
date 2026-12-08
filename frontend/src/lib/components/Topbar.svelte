@@ -18,6 +18,7 @@
   <a class="jobs" href={resolve('/jobs')} data-active={jobs.running > 0}>
     <Icon name="jobs" size={18} />
     <span>{jobs.running > 0 ? t('jobs.running', { count: jobs.running }) : t('jobs.idle')}</span>
+    {#if jobs.queued > 0}<span class="queued">{t('jobs.queued', { count: jobs.queued })}</span>{/if}
   </a>
 
   <div class="tools">
@@ -60,6 +61,10 @@
     gap: var(--s-2);
     color: var(--c-text-muted);
     text-decoration: none;
+  }
+
+  .queued {
+    color: var(--c-text-faint);
   }
 
   .jobs[data-active='true'] {

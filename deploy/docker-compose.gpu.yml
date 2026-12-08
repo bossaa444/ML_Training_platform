@@ -1,8 +1,9 @@
 # Use together with the base file on a host with an NVIDIA GPU and the
 # NVIDIA Container Toolkit installed:
 #   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.gpu.yml up
+# Training runs in the worker, so that is the service that needs the GPU.
 services:
-  app:
+  worker:
     deploy:
       resources:
         reservations:

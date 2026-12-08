@@ -11,6 +11,8 @@ dependencies = [
   "fastapi>=0.115",
   "uvicorn[standard]>=0.30",
   "pydantic-settings>=2.4",
+  "sqlalchemy>=2.0",
+  "alembic>=1.13",
 ]
 
 [project.optional-dependencies]
@@ -21,8 +23,14 @@ dev = [
   "mypy>=1.11",
 ]
 
+[project.scripts]
+mltp-worker = "mltp.jobs.worker:main"
+
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+mltp = ["migrations/*.py", "migrations/versions/*.py"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

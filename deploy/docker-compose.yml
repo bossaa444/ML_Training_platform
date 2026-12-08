@@ -1,15 +1,32 @@
 name: mltp
 
+x-app: &app
+  build:
+    context: ..
+    dockerfile: deploy/Dockerfile
+  image: mltp:dev
+  volumes:
+    - ../data:/data
+  environment:
+    MLTP_LOG_LEVEL: ${MLTP_LOG_LEVEL:-INFO}
+    MLTP_MAX_CONCURRENT_JOBS: ${MLTP_MAX_CONCURRENT_JOBS:-1}
+  restart: unless-stopped
+
 services:
+  # Serves the web app and the API.
   app:
-    build:
-      context: ..
-      dockerfile: deploy/Dockerfile
-    image: mltp:dev
+    <<: *app
     ports:
       - "8000:8000"
-    volumes:
-      - ../data:/data
-    environment:
-      MLTP_LOG_LEVEL: ${MLTP_LOG_LEVEL:-INFO}
-    restart: unless-stopped
+
+  # Runs background jobs (import, profiling, training). Same image and the same data volume.
+  # Keep exactly one worker: on start it fails any job a previous worker left running.
+  worker:
+    <<: *app
+    command: ["mltp-worker"]
+    depends_on:
+      app:
+        condition: service_healthy
+    stop_grace_period: 30s
+    healthcheck:
+      disable: true

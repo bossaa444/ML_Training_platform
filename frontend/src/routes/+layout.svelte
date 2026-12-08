@@ -10,6 +10,7 @@
   import Sidebar from '#lib/components/Sidebar.svelte';
   import Topbar from '#lib/components/Topbar.svelte';
   import { initLocale, t } from '#lib/i18n/index.svelte.js';
+  import { startSummaryPolling } from '#lib/jobs.svelte.js';
   import { initTheme } from '#lib/theme.svelte.js';
   import type { LayoutProps } from './$types';
 
@@ -20,6 +21,7 @@
   onMount(() => {
     initLocale();
     initTheme();
+    return startSummaryPolling();
   });
 </script>
 

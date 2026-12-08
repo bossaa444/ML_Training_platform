@@ -11,7 +11,11 @@
     | 'chevron-right'
     | 'check'
     | 'alert'
-    | 'upload';
+    | 'upload'
+    | 'clock'
+    | 'spinner'
+    | 'stop'
+    | 'refresh';
 
   let { name, size = 20 }: { name: IconName; size?: number } = $props();
 </script>
@@ -72,5 +76,29 @@
     <path d="M12 16V4" />
     <path d="M7 9l5-5 5 5" />
     <path d="M5 20h14" />
+  {:else if name === 'clock'}
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 7v5l3 2" />
+  {:else if name === 'spinner'}
+    <path class="spin" d="M12 3a9 9 0 1 0 9 9" />
+  {:else if name === 'stop'}
+    <circle cx="12" cy="12" r="9" />
+    <path d="M8.5 8.5l7 7" />
+  {:else if name === 'refresh'}
+    <path d="M20 12a8 8 0 1 1-2.3-5.7" />
+    <path d="M20 4v5h-5" />
   {/if}
 </svg>
+
+<style>
+  .spin {
+    transform-origin: 12px 12px;
+    animation: spin 1s linear infinite;
+  }
+
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+</style>
