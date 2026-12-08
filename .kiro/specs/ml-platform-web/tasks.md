@@ -30,14 +30,23 @@
   - [x] 2.4b ทดสอบรวม: FastAPI เสิร์ฟ `frontend/build` จริง (`/`, route ฝั่ง client, asset, `/api/health`, `/api/*` 404 ถูกต้อง)
   - [x] 2.5 เขียน `deploy/Dockerfile` (multi-stage: node:22-slim build แล้ว python:3.11-slim), `docker-compose.yml`, `docker-compose.gpu.yml`, `.env.example`
   - [x] 2.6 เพิ่ม `scripts/dev.ps1` และ `dev.sh`
-  - [ ] 2.7 ทดสอบ build image และ `docker compose up` แล้วเปิด `/api/health` กับหน้าเว็บ (ค้าง: `docker compose config` ผ่านแล้ว แต่ Docker Desktop ไม่ได้เปิด จึงยัง build ไม่ได้)
+  - [ ] 2.7 ทดสอบ build image และ `docker compose up` แล้วเปิด `/api/health` กับหน้าเว็บ (เลื่อนไปทำรวมตอน Task 13 ตามที่ผู้ใช้สั่ง ตอนนี้ `docker compose config` ผ่านแล้ว)
   - [x] 2.8 ลบ log และสคริปต์ชั่วคราว (`scripts/_*`, `*_check*.log`, `frontend_create.log`) แล้ว commit
   - Tests: pytest สำหรับ health, vitest สำหรับ component แสดงสถานะ
   - Demo: `docker compose -f deploy/docker-compose.yml up` แล้วหน้าเว็บแสดงว่า API พร้อมใช้งาน
   - _Requirements: 10.1, 10.2, 10.3, 11.5_
 
 - [ ] 3. /impeccable init + design direction + app shell 3 ภาษา
-  - รัน `impeccable context` แล้วทำ `/impeccable init` โดยใช้ requirements เป็นหลักฐาน ถามผู้ใช้เฉพาะเรื่องที่ขาด (ผู้ใช้หลัก, จุดต่างของผลิตภัณฑ์, ข้อจำกัด)
+  - [x] 3.1 `/impeccable init`: เขียน `PRODUCT.md` จาก requirements และคำตอบของผู้ใช้ (ผู้ใช้ = ทีมพัฒนาและทีมข้อมูลในโรงงาน, ตำแหน่ง = ทางเลือกสำหรับทีมที่ใช้ซอฟต์แวร์สำเร็จรูปไม่ได้) doctor ไม่มี finding
+  - [x] 3.2 shape app shell: สัมภาษณ์ผู้ใช้ (Operate mode) แล้วยืนยัน brief
+  - [x] 3.3 กำหนดโลกภาพผ่าน `concept-seed`: ผู้ใช้เลือกทิศทาง "รหัสสีสายไฟ" บันทึก direction contract ที่ `.impeccable/surfaces/`
+  - [x] 3.4 สร้าง `tokens.css`, app shell (เมนูซ้ายย่อได้ + แถบบน), i18n 3 ภาษา (th/en/zh) พร้อมเทส key ครบเท่ากัน, ธีมสว่าง/มืด, ฟอนต์ Noto Sans (ไทย/จีน/ละติน) รวมในแอป, route ว่าง 5 หน้า, คอมโพเนนต์ IdBand และหน้า `/design`
+  - [x] 3.5 ตรวจ: lint, svelte-check 0 error, vitest 28/28, build, `impeccable detect` ไม่พบ finding, contrast ผ่านทั้งสองธีม (คำนวณ), ถ่ายภาพจริง 1440x900 และ 1024x768 (แก้บั๊กชื่อยาวล้นคอลัมน์ที่พบจากภาพ)
+  - [x] 3.6 เขียน `DESIGN.md` + `.impeccable/design.json` จากโค้ดจริง
+  - [ ] 3.7 ยังไม่ได้ตรวจ: ธีมมืดแบบเห็นภาพ, เมนูตอนย่อ, ภาษาอังกฤษ/จีนแบบเห็นภาพ, การใช้งานด้วยแป้นพิมพ์ และ finish reviewer (Kiro ไม่มี subagent `impeccable-finish-reviewer`) ให้ทำ `/impeccable critique` และ `audit` ตอน Task 13
+  - [ ] 3.8 รอผู้ใช้ตัดสินใจ: ย่อ DESIGN.md (9.5 KB เหลือ 4 KB) ด้วย `impeccable design-compact --write`
+  - (หมายเหตุ) หน้า `/design` เป็นหน้าตัวอย่างของระบบดีไซน์ ไม่อยู่ในเมนู ควรซ่อนหรือจำกัดเฉพาะโหมดพัฒนาก่อนส่งมอบ (Task 13)
+  - (รายละเอียดเดิม) รัน `impeccable context` แล้วทำ `/impeccable init` โดยใช้ requirements เป็นหลักฐาน ถามผู้ใช้เฉพาะเรื่องที่ขาด (ผู้ใช้หลัก, จุดต่างของผลิตภัณฑ์, ข้อจำกัด)
   - `/impeccable shape` app shell (เมนูด้านข้าง, header, ตัวเลือกภาษา, ธีมสว่าง/มืด) และสร้าง `tokens.css`
   - ทำ i18n จาก JSON โดยใช้ข้อความจาก `legacy/streamlit/utils/languages.py` และใส่ route ว่างสำหรับ Datasets, Experiments, Connectors, Jobs, System
   - Tests: key ครบทั้ง 3 ภาษา, จำภาษาใน localStorage

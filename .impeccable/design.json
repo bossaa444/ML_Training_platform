@@ -1,0 +1,99 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-09T00:10:00+07:00",
+  "title": "Design System: ML Training Platform",
+  "extensions": {
+    "colorMeta": {
+      "rail-ink-blue": { "role": "primary", "displayName": "Rail Ink Blue", "canonical": "#14232f" },
+      "action-blue": { "role": "primary", "displayName": "Action Blue", "canonical": "#1f4e79" },
+      "selection-violet": { "role": "secondary", "displayName": "Selection Violet", "canonical": "#5b3fc4" },
+      "enamel-ground": { "role": "neutral", "displayName": "Enamel Ground", "canonical": "#e8ecf0" },
+      "enamel-surface": { "role": "neutral", "displayName": "Enamel Surface", "canonical": "#f6f8fa" },
+      "ink": { "role": "neutral", "displayName": "Ink", "canonical": "#14202b" }
+    },
+    "typographyMeta": {
+      "headline": { "displayName": "Headline", "purpose": "One page title per screen." },
+      "title": { "displayName": "Title", "purpose": "Panel and section headings." },
+      "body": { "displayName": "Body", "purpose": "Table cells and descriptions." },
+      "label": { "displayName": "Label", "purpose": "Column headers and identity numbers; 13px is the floor." }
+    },
+    "shadows": [
+      {
+        "name": "pop",
+        "value": "0 8px 20px -6px rgb(20 32 43 / 0.3), 0 1px 3px rgb(20 32 43 / 0.2)",
+        "purpose": "Menus and the skip link only. Surfaces are otherwise flat."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "The rail opening and closing, the one authored motion moment (180ms)."
+      }
+    ],
+    "breakpoints": [{ "name": "shell-min", "value": "1024px" }]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The single primary action on a screen.",
+      "html": "<button class=\"ds-btn-primary\">Upload CSV</button>",
+      "css": ".ds-btn-primary{display:inline-flex;align-items:center;min-height:36px;padding:0 16px;border:1px solid #1f4e79;border-radius:6px;background:#1f4e79;color:#fff;font:500 14px system-ui,sans-serif;cursor:pointer}.ds-btn-primary:hover{background:#173d5f}.ds-btn-primary:focus-visible{outline:2px solid #5b3fc4;outline-offset:2px}"
+    },
+    {
+      "name": "Default Button",
+      "kind": "button",
+      "refersTo": "button-default",
+      "description": "Secondary actions and toggles.",
+      "html": "<button class=\"ds-btn\">Retry</button>",
+      "css": ".ds-btn{display:inline-flex;align-items:center;min-height:36px;padding:0 16px;border:1px solid #6d7a87;border-radius:6px;background:#fbfcfd;color:#14202b;font:500 14px system-ui,sans-serif;cursor:pointer}.ds-btn:hover{background:#e8ecf0}.ds-btn:focus-visible{outline:2px solid #5b3fc4;outline-offset:2px}"
+    },
+    {
+      "name": "Identity Band",
+      "kind": "custom",
+      "description": "Three bands encoding the item's number, with the printed number and name beside them.",
+      "html": "<span class=\"ds-id\"><span class=\"ds-bands\"><i style=\"background:#22272d\"></i><i style=\"background:#8b5a3c\"></i><i style=\"background:#e3c23a\"></i></span><b>DS-014</b> press_line_3_sensors.csv</span>",
+      "css": ".ds-id{display:inline-flex;align-items:center;gap:8px;font:14px system-ui,sans-serif;color:#14202b}.ds-bands{display:inline-flex;gap:1px}.ds-bands i{display:block;width:6px;height:16px;box-shadow:inset 0 0 0 1px rgba(20,32,43,.3)}.ds-id b{font-size:13px;color:#435260}"
+    },
+    {
+      "name": "Navigation Item (active)",
+      "kind": "nav",
+      "refersTo": "nav-item-active",
+      "description": "The current page in the left rail.",
+      "html": "<div class=\"ds-rail\"><a class=\"ds-nav ds-nav-active\" href=\"#\">Datasets</a></div>",
+      "css": ".ds-rail{width:200px;padding:8px;background:#14232f}.ds-nav{display:flex;align-items:center;min-height:40px;padding:0 12px;border-radius:6px;color:#c9d5df;font:14px system-ui,sans-serif;text-decoration:none}.ds-nav-active{background:#2b4659;color:#fff;font-weight:600}.ds-nav:hover{background:#1e3342;color:#fff}.ds-nav:focus-visible{outline:2px solid #c3b6ff;outline-offset:2px}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Wire Harness",
+    "overview": "Every dataset version, run and job is identified like a wire in a harness: a permanent number, its plain name and a three-band colour tag that never changes between screens and becomes that run's colour in every chart. The shell is standard and quiet; the identity system carries the personality.",
+    "keyCharacteristics": [
+      "Identity first: number, name and band tag travel together.",
+      "Cool enamel ground with a deep ink-blue rail; colour is reserved for identity, state and selection.",
+      "Dense tables with tabular figures aligned on the digit.",
+      "Thai, English and Chinese are equal; no text is below 13px."
+    ],
+    "rules": [
+      { "name": "The Reserved Violet Rule", "body": "Violet means this is yours right now: selection, focus, caret. It never decorates.", "section": "colors" },
+      { "name": "The Band Is Never Alone Rule", "body": "A colour tag always sits beside its printed number and name.", "section": "colors" },
+      { "name": "The Not-A-State Rule", "body": "Identity colours and state colours are never mixed.", "section": "colors" },
+      { "name": "The Thirteen Pixel Rule", "body": "No text, in any language, is set smaller than 0.8125rem.", "section": "typography" }
+    ],
+    "dos": [
+      "Do show the printed number and name with every identity band.",
+      "Do pair every state colour with an icon and text.",
+      "Do use Selection Violet only for selection, focus and the caret.",
+      "Do write all user-facing text in the i18n JSON files and keep the three languages in step.",
+      "Do keep text at 0.8125rem or larger, and tabular figures in every number column."
+    ],
+    "donts": [
+      "Don't use a dark notebook or IDE shell with a single accent colour as the default look.",
+      "Don't let identity colours stand alone as the only way to tell two items apart.",
+      "Don't add decoration to the shell: no gradients, no glow, no card grids as page structure.",
+      "Don't use hard offset shadows or a bar down one side of a box.",
+      "Don't invent a logo or mascot; the name is set in text."
+    ]
+  }
+}

@@ -1,0 +1,133 @@
+/*
+  Design tokens. Identity bands follow the insulation colour code: each digit of an
+  item's number is one band, so DS-014 reads black, brown, yellow. Violet is reserved
+  for the user's current selection and keyboard focus; state colours (ok, warn, err)
+  always travel with an icon and text.
+*/
+:root {
+  color-scheme: light;
+
+  /* Surfaces */
+  --c-ground: #e8ecf0;
+  --c-surface: #f6f8fa;
+  --c-surface-raised: #fbfcfd;
+  --c-line: #cbd3db;
+  --c-line-strong: #6d7a87; /* 3.9:1 on surface; borders of controls need 3:1 */
+
+  /* Text (contrast on --c-surface: text 15:1, muted 8:1, faint 5.4:1) */
+  --c-text: #14202b;
+  --c-text-muted: #435260;
+  --c-text-faint: #55636f;
+
+  /* Rail */
+  --c-rail: #14232f;
+  --c-rail-text: #c9d5df;
+  --c-rail-text-strong: #ffffff;
+  --c-rail-hover: #1e3342;
+  --c-rail-active: #2b4659;
+  --c-rail-line: #27394a;
+  --c-rail-focus: #c3b6ff;
+
+  /* Primary action */
+  --c-action: #1f4e79;
+  --c-action-hover: #173d5f;
+  --c-action-text: #ffffff;
+
+  /* Selection and focus (reserved) */
+  --c-select: #5b3fc4;
+  --c-select-tint: #e8e3f9;
+  --c-focus: #5b3fc4;
+
+  /* State */
+  --c-ok: #1b6e35;
+  --c-ok-tint: #e0f1e5;
+  --c-warn: #7a4f00;
+  --c-warn-tint: #fbeecb;
+  --c-err: #a8261e;
+  --c-err-tint: #fbe2df;
+  --c-info: #1f4e79;
+  --c-info-tint: #dde9f4;
+
+  /* Identity bands (insulation colour code, muted for screens) */
+  --band-black: #22272d;
+  --band-brown: #8b5a3c;
+  --band-red: #c4473a;
+  --band-orange: #e08a2e;
+  --band-yellow: #e3c23a;
+  --band-green: #4c9a5b;
+  --band-blue: #3c74c4;
+  --band-teal: #2e9aa3;
+  --band-grey: #8a949e;
+  --band-white: #ffffff;
+
+  /* Type */
+  --font-sans:
+    'Noto Sans Variable', 'Noto Sans Thai Variable', 'Noto Sans SC Variable', system-ui,
+    -apple-system, 'Segoe UI', sans-serif;
+  --fs-xs: 0.8125rem; /* 13px, the floor for Thai and Chinese text */
+  --fs-sm: 0.875rem;
+  --fs-md: 1rem;
+  --fs-lg: 1.25rem;
+  --fs-xl: 1.5rem;
+  --lh-body: 1.55;
+  --lh-tight: 1.3;
+
+  /* Space (4px scale), radius, depth */
+  --s-1: 0.25rem;
+  --s-2: 0.5rem;
+  --s-3: 0.75rem;
+  --s-4: 1rem;
+  --s-5: 1.5rem;
+  --s-6: 2rem;
+  --s-7: 3rem;
+  --r-1: 3px;
+  --r-2: 6px;
+  --shadow-pop: 0 8px 20px -6px rgb(20 32 43 / 0.3), 0 1px 3px rgb(20 32 43 / 0.2);
+
+  /* Motion: one authored moment, the rail opening and closing */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur: 180ms;
+
+  /* Layout */
+  --rail-w: 232px;
+  --rail-w-collapsed: 56px;
+  --topbar-h: 48px;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --c-ground: #0e1821;
+  --c-surface: #15232e;
+  --c-surface-raised: #1b2c39;
+  --c-line: #2a3d4c;
+  --c-line-strong: #70889c; /* 4.3:1 on surface */
+
+  --c-text: #e4ebf1;
+  --c-text-muted: #b3c1cd;
+  --c-text-faint: #94a5b3;
+
+  --c-rail: #0a131a;
+  --c-rail-text: #b9c7d3;
+  --c-rail-hover: #14232f;
+  --c-rail-active: #22394a;
+  --c-rail-line: #1b2c39;
+
+  --c-action: #356ea8;
+  --c-action-hover: #2d5f94;
+
+  --c-select: #a493f0;
+  --c-select-tint: #2b2450;
+  --c-focus: #a493f0;
+
+  --c-ok: #67c785;
+  --c-ok-tint: #153523;
+  --c-warn: #e5b44a;
+  --c-warn-tint: #3a2e0f;
+  --c-err: #ff9088;
+  --c-err-tint: #44201d;
+  --c-info: #8bbbe8;
+  --c-info-tint: #172c40;
+
+  --shadow-pop: 0 8px 24px -6px rgb(0 0 0 / 0.6), 0 1px 3px rgb(0 0 0 / 0.5);
+}
