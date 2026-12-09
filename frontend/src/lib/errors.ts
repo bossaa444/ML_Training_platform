@@ -18,6 +18,12 @@ export function messageFor(info: ErrorInfo): string {
   const key = `error.${info.code}`;
   if (!has(key)) return t('error.api.error');
   const params: Record<string, string | number> = {};
+  // whatever the server put in the error fills the message: numbers and text as they are, a
+  // list (the columns a table lacks) joined into one line
+  for (const [name, value] of Object.entries(info.params)) {
+    if (typeof value === 'number' || typeof value === 'string') params[name] = value;
+    else if (Array.isArray(value)) params[name] = value.join(', ');
+  }
   if (typeof info.params.limit_bytes === 'number') {
     params.limit = formatBytes(info.params.limit_bytes, localeTag());
   }

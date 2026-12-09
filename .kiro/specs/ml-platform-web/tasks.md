@@ -137,7 +137,7 @@
   - Demo: สั่งเทรนผ่าน FastAPI docs แล้วได้ run พร้อม metrics
   - _Requirements: 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 6.2, 6.3_
 
-- [ ] 9. UI ตั้งค่าการเทรนและผลลัพธ์
+- [x] 9. UI ตั้งค่าการเทรนและผลลัพธ์ (เสร็จ; ยังไม่ได้ตรวจด้วยตา: ธีมมืด, en/zh, หน้า run ขณะกำลังรัน/ล้มเหลว, ขนาดจอเล็กกว่า 1024)
   - ฟอร์ม (dataset version, เป้าหมาย, ชนิดปัญหา, โมเดลพร้อมคำแนะนำ, test size, seed, โหมดขั้นสูง)
   - progress/log realtime, หน้าผลลัพธ์ (metrics, confusion matrix, feature importance, residual, ROC) shape ก่อน
   - Tests: ตรวจค่าในฟอร์ม, component แสดงผล, e2e ตั้งแต่อัปโหลดจนเห็นผล

@@ -256,15 +256,26 @@
       {#if isReady}
         <!-- The path comes from resolve(); only a query string is added to it. -->
         <!-- eslint-disable svelte/no-navigation-without-resolve -->
-        <a
-          class="btn prepare"
-          href={withQuery(resolve('/datasets/[id]/prepare', { id: String(detail.id) }), {
-            v: version.version
-          })}
-        >
-          <Icon name="refresh" size={16} />
-          {t('explore.prepare')}
-        </a>
+        <div class="head-actions">
+          <a
+            class="btn"
+            href={withQuery(resolve('/datasets/[id]/prepare', { id: String(detail.id) }), {
+              v: version.version
+            })}
+          >
+            <Icon name="refresh" size={16} />
+            {t('explore.prepare')}
+          </a>
+          <a
+            class="btn btn-primary"
+            href={withQuery(resolve('/datasets/[id]/train', { id: String(detail.id) }), {
+              v: version.version
+            })}
+          >
+            <Icon name="chevron-right" size={16} />
+            {t('explore.train')}
+          </a>
+        </div>
         <!-- eslint-enable svelte/no-navigation-without-resolve -->
       {/if}
     </div>
@@ -502,8 +513,14 @@
     gap: var(--s-4);
   }
 
-  .head-row .prepare {
+  .head-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-2);
     margin-left: auto;
+  }
+
+  .head-actions .btn {
     text-decoration: none;
   }
 
