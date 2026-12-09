@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Any
 
 from pydantic import BaseModel
 
@@ -54,6 +55,20 @@ class DatasetDetail(BaseModel):
 class DatasetList(BaseModel):
     items: list[DatasetOut]
     total: int
+
+
+class RowsOut(BaseModel):
+    columns: list[str]
+    rows: list[list[Any]]
+    total: int
+
+
+class ProfileOut(BaseModel):
+    status: str  # none | processing | ready | failed
+    progress: float
+    error_code: str | None
+    job_id: int | None
+    profile: dict[str, Any] | None
 
 
 class UploadOut(BaseModel):

@@ -61,7 +61,10 @@ def _copy(
     config: dict[str, Any] = {
         "memory_limit": memory_limit,
         "temp_directory": str(tmp_dir),
-        "preserve_insertion_order": "false",  # lets DuckDB stream without buffering for order
+        # Rows must stay in the order of the file: logs are usually in time order, and the table
+        # and the training split rely on it. Turning this off was faster but wrote whole chunks of
+        # the file in whatever order the threads finished.
+        "preserve_insertion_order": "true",
     }
     if threads:
         config["threads"] = str(threads)

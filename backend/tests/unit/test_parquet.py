@@ -219,6 +219,22 @@ def test_a_large_file_converts_inside_a_small_memory_limit(tmp_path: Path) -> No
     ) == [(1_499_999, 97)]
 
 
+def test_rows_keep_the_order_they_have_in_the_csv(tmp_path: Path) -> None:
+    """Factory logs are usually in time order. Reading the file in parallel must not shuffle it
+    (with insertion order off, DuckDB wrote whole chunks in whatever order the threads finished)."""
+    csv = tmp_path / "big.csv"
+    make_big_csv(csv, 1_500_000)
+
+    convert(csv, tmp_path, memory_limit="512MB", threads=4)
+
+    out_of_place = read(
+        tmp_path / "out" / "data.parquet",
+        "SELECT count(*) FROM (SELECT id - lag(id) OVER (ORDER BY file_row_number) AS step "
+        "FROM read_parquet($FILE, file_row_number=true)) WHERE step <> 1",
+    )
+    assert out_of_place == [(0,)]
+
+
 def test_conversion_stops_when_asked_and_cleans_up(tmp_path: Path) -> None:
     csv = tmp_path / "big.csv"
     make_big_csv(csv, 3_000_000)

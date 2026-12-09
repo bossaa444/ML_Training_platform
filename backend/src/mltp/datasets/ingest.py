@@ -90,6 +90,14 @@ def run_ingest(ctx: JobContext, params: IngestParams) -> dict[str, Any]:
             warnings=warnings,
         )
         ctx.log(f"done: {result.rows} rows, {len(result.columns)} columns")
+        # The import is complete and ready at this point. A failure to queue the profile must
+        # not turn it into a failure; the page offers to run the profile again.
+        try:
+            service.attach_profile_job(
+                params.version_id, ctx.enqueue("profile_dataset", {"version_id": params.version_id})
+            )
+        except Exception as error:
+            ctx.log(f"could not queue the profile: {error}")
         return {
             "dataset_id": version["dataset_id"],
             "version_id": params.version_id,

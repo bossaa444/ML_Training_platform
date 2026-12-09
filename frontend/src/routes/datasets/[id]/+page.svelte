@@ -1,0 +1,594 @@
+<script lang="ts">
+  import { untrack } from 'svelte';
+  import { page } from '$app/state';
+  import { resolve } from '$app/paths';
+  import {
+    getDataset,
+    getProfile,
+    getRows,
+    startProfile,
+    type DatasetDetail,
+    type ProfileState,
+    type RowFilter
+  } from '#lib/api/datasets.js';
+  import ColumnPanel from '#lib/components/ColumnPanel.svelte';
+  import CorrelationGrid from '#lib/components/CorrelationGrid.svelte';
+  import DataGrid from '#lib/components/DataGrid.svelte';
+  import FilterBar, {
+    ready as readyFilters,
+    type DraftFilter
+  } from '#lib/components/FilterBar.svelte';
+  import Histogram from '#lib/components/Histogram.svelte';
+  import Icon from '#lib/components/Icon.svelte';
+  import IdBand from '#lib/components/IdBand.svelte';
+  import ProgressBar from '#lib/components/ProgressBar.svelte';
+  import { messageFor } from '#lib/errors.js';
+  import { formatStat, percentText } from '#lib/explore/columns.js';
+  import { RowStore } from '#lib/explore/rows.svelte.js';
+  import { formatBytes, formatCount } from '#lib/format.js';
+  import { localeTag, t } from '#lib/i18n/index.svelte.js';
+
+  type Tab = 'data' | 'columns';
+  const TABS: Tab[] = ['data', 'columns'];
+  const POLL_MS = 2000;
+
+  const datasetId = $derived(Number(page.params.id));
+
+  let detail = $state<DatasetDetail | null>(null);
+  let loading = $state(true);
+  let loadFailed = $state(false);
+  // `?tab=columns` opens the summary directly, so a colleague can be sent straight to it.
+  let tab = $state<Tab>(page.url.searchParams.get('tab') === 'columns' ? 'columns' : 'data');
+
+  const version = $derived(detail?.versions[0] ?? null);
+  const isReady = $derived(version?.status === 'ready');
+  const columns = $derived(version?.columns ?? []);
+  const tag = $derived(localeTag());
+
+  // ---- the dataset itself -----------------------------------------------------------------
+
+  async function load() {
+    try {
+      detail = await getDataset(datasetId);
+      loadFailed = false;
+    } catch {
+      loadFailed = true;
+    } finally {
+      loading = false;
+    }
+  }
+
+  $effect(() => {
+    void datasetId;
+    loading = true;
+    detail = null;
+    void load();
+  });
+
+  $effect(() => {
+    if (version?.status !== 'processing') return;
+    const poll = setInterval(() => {
+      if (!document.hidden) void load();
+    }, POLL_MS);
+    return () => clearInterval(poll);
+  });
+
+  // ---- data tab: rows, sort and filters ---------------------------------------------------
+
+  let sort = $state<string | null>(null);
+  let desc = $state(false);
+  let drafts = $state<DraftFilter[]>([]);
+  let applied = $state<RowFilter[]>([]);
+  let appliedKey = '[]';
+  let range = $state<[number, number]>([0, 0]);
+
+  const store = $derived.by(() => {
+    const current = version;
+    if (!current || current.status !== 'ready') return null;
+    const id = datasetId;
+    return new RowStore({ fetchRows: (query) => getRows(id, current.version, query) });
+  });
+
+  const query = $derived({ sort, desc, filters: applied });
+  const queryKey = $derived(JSON.stringify([datasetId, query]));
+
+  $effect(() => {
+    const next = $state.snapshot(readyFilters(drafts));
+    const key = JSON.stringify(next);
+    const id = setTimeout(() => {
+      if (key !== appliedKey) {
+        appliedKey = key;
+        applied = next;
+      }
+    }, 400);
+    return () => clearTimeout(id);
+  });
+
+  $effect(() => {
+    const current = store;
+    const wanted = $state.snapshot(query);
+    // reset() reads and writes the store's own state; that must not make this effect rerun
+    if (current) untrack(() => current.reset(wanted));
+  });
+
+  function toggleSort(column: string) {
+    if (sort !== column) {
+      sort = column;
+      desc = false;
+    } else if (!desc) {
+      desc = true;
+    } else {
+      sort = null;
+      desc = false;
+    }
+  }
+
+  // ---- column summary tab -----------------------------------------------------------------
+
+  let profileState = $state<ProfileState | null>(null);
+  let profileFailed = $state(false);
+  let starting = $state(false);
+  let selected = $state<string | null>(null);
+
+  async function loadProfile() {
+    if (!version || !isReady) return;
+    try {
+      profileState = await getProfile(datasetId, version.version);
+      profileFailed = false;
+    } catch {
+      profileFailed = true;
+    }
+  }
+
+  $effect(() => {
+    if (tab !== 'columns' || !isReady) return;
+    void loadProfile();
+  });
+
+  $effect(() => {
+    if (tab !== 'columns' || profileState?.status !== 'processing') return;
+    const poll = setInterval(() => void loadProfile(), 1500);
+    return () => clearInterval(poll);
+  });
+
+  async function runProfile() {
+    if (!version) return;
+    starting = true;
+    try {
+      profileState = await startProfile(datasetId, version.version);
+    } catch {
+      profileFailed = true;
+    } finally {
+      starting = false;
+    }
+  }
+
+  const profile = $derived(profileState?.status === 'ready' ? profileState.profile : null);
+  const chosen = $derived(profile?.columns.find((c) => c.name === selected) ?? profile?.columns[0]);
+
+  // ---- tabs -------------------------------------------------------------------------------
+
+  function onTabKey(event: KeyboardEvent) {
+    const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+    if (step === 0) return;
+    event.preventDefault();
+    tab = TABS[(TABS.indexOf(tab) + step + TABS.length) % TABS.length];
+    document.getElementById(`tab-${tab}`)?.focus();
+  }
+</script>
+
+<p class="back">
+  <a href={resolve('/datasets')}>
+    <Icon name="chevron-left" size={16} />
+    {t('explore.back')}
+  </a>
+</p>
+
+{#if loading}
+  <p class="muted" role="status">{t('explore.loading')}</p>
+{:else if loadFailed || !detail || !version}
+  <p class="problem" role="alert">
+    <Icon name="alert" size={18} />
+    {t('explore.loadError')}
+    <button type="button" class="btn" onclick={() => load()}>{t('api.retry')}</button>
+  </p>
+{:else}
+  <header class="head">
+    <h1><IdBand kind="DS" n={detail.id} name={detail.name} /></h1>
+    {#if isReady}
+      <p class="muted">
+        {t('explore.meta', {
+          rows: formatCount(version.rows, tag),
+          columns: formatCount(columns.length, tag),
+          size: version.size_bytes != null ? formatBytes(version.size_bytes, tag) : '–'
+        })}
+      </p>
+    {/if}
+  </header>
+
+  {#if version.status === 'processing'}
+    <div class="notice" role="status">
+      <p>{t('explore.notReady.processing')}</p>
+      {#if version.job}
+        <ProgressBar
+          value={Math.round(version.job.progress * 100)}
+          label={t('datasets.status.processing')}
+        />
+      {/if}
+    </div>
+  {:else if !isReady}
+    <p class="problem" role="alert">
+      <Icon name="alert" size={18} />
+      <span>
+        {t('explore.notReady.failed')}
+        {#if version.error_code}{messageFor({ code: version.error_code, params: {} })}{/if}
+      </span>
+    </p>
+  {:else}
+    <div class="tabs" role="tablist" aria-label={t('explore.tabs')}>
+      {#each TABS as name (name)}
+        <button
+          type="button"
+          role="tab"
+          onkeydown={onTabKey}
+          id={`tab-${name}`}
+          aria-selected={tab === name}
+          aria-controls={`panel-${name}`}
+          tabindex={tab === name ? 0 : -1}
+          onclick={() => (tab = name)}
+        >
+          {t(`explore.tab.${name}`)}
+        </button>
+      {/each}
+    </div>
+
+    {#if tab === 'data'}
+      <div id="panel-data" role="tabpanel" aria-labelledby="tab-data" class="data">
+        <FilterBar columns={columns.map((c) => c.name)} bind:filters={drafts} />
+
+        {#if store?.error}
+          <p class="problem" role="alert">
+            <Icon name="alert" size={18} />
+            {messageFor(store.error)}
+            <button type="button" class="btn" onclick={() => store?.retry()}>
+              {t('api.retry')}
+            </button>
+          </p>
+        {/if}
+
+        {#if store}
+          <p class="status muted" role="status">
+            {#if store.total === null}
+              {t('explore.grid.loading')}
+            {:else if store.total === 0}
+              {t('explore.grid.empty')}
+            {:else}
+              {t('explore.grid.range', {
+                from: formatCount(range[0], tag),
+                to: formatCount(range[1], tag),
+                total: formatCount(store.total, tag)
+              })}
+            {/if}
+          </p>
+          <DataGrid
+            {columns}
+            {store}
+            {sort}
+            {desc}
+            resetKey={queryKey}
+            onsort={toggleSort}
+            onrange={(first, last) => (range = [first, last])}
+          />
+        {/if}
+      </div>
+    {:else}
+      <div id="panel-columns" role="tabpanel" aria-labelledby="tab-columns" class="summary">
+        {#if profileFailed && !profileState}
+          <p class="problem" role="alert">
+            <Icon name="alert" size={18} />
+            {t('profile.failed')}
+            <button type="button" class="btn" onclick={() => loadProfile()}>
+              {t('api.retry')}
+            </button>
+          </p>
+        {:else if !profileState}
+          <p class="muted" role="status">{t('explore.loading')}</p>
+        {:else if profileState.status === 'processing'}
+          <div class="notice" role="status">
+            <p>{t('profile.processing')}</p>
+            <ProgressBar
+              value={Math.round(profileState.progress * 100)}
+              label={t('profile.processing')}
+            />
+          </div>
+        {:else if profile}
+          <div class="split">
+            <table class="table fixed" aria-label={t('explore.tab.columns')}>
+              <colgroup>
+                <col />
+                <col class="c-missing" />
+                <col class="c-distinct" />
+                <col class="c-range" />
+                <col class="c-shape" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th>{t('profile.col.name')}</th>
+                  <th class="num">{t('profile.col.missing')}</th>
+                  <th class="num">{t('profile.col.distinct')}</th>
+                  <th class="num">{t('profile.col.range')}</th>
+                  <th>{t('profile.col.shape')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {#each profile.columns as column (column.name)}
+                  <tr aria-selected={chosen?.name === column.name}>
+                    <td>
+                      <button type="button" class="pick" onclick={() => (selected = column.name)}>
+                        <span class="pick-name" title={column.name}>{column.name}</span>
+                        <span class="pick-type">
+                          {t(`profile.kind.${column.kind}`)} · {column.type}
+                        </span>
+                      </button>
+                    </td>
+                    <td class="num">{percentText(column.null_ratio, tag)}</td>
+                    <td class="num">{formatCount(column.distinct, tag)}</td>
+                    <td class="num range">
+                      {#if column.kind === 'numeric' || column.kind === 'temporal'}
+                        {formatStat(column.min, tag)} – {formatStat(column.max, tag)}
+                      {:else}
+                        –
+                      {/if}
+                    </td>
+                    <td>
+                      {#if column.histogram}
+                        <Histogram
+                          histogram={column.histogram}
+                          height={28}
+                          label={t('profile.hist.alt', {
+                            column: column.name,
+                            bins: column.histogram.counts.length,
+                            min: formatStat(column.min, tag),
+                            max: formatStat(column.max, tag)
+                          })}
+                        />
+                      {:else if column.top && column.top[0]}
+                        <span class="top1" title={column.top[0].value}>{column.top[0].value}</span>
+                      {/if}
+                    </td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+
+            <aside class="detail" aria-label={t('profile.hist.title')}>
+              {#if chosen}
+                <ColumnPanel column={chosen} exact={profile?.exact ?? true} />
+              {:else}
+                <p class="muted">{t('profile.select')}</p>
+              {/if}
+            </aside>
+          </div>
+
+          <section class="correlation">
+            <h2>{t('profile.corr.title')}</h2>
+            {#if profile.correlation}
+              <p class="muted measure">{t('profile.corr.help')}</p>
+              <CorrelationGrid correlation={profile.correlation} />
+              {#if profile.correlation.truncated}
+                <p class="muted">
+                  {t('profile.corr.truncated', { count: profile.correlation.columns.length })}
+                </p>
+              {/if}
+            {:else}
+              <p class="muted">{t('profile.corr.none')}</p>
+            {/if}
+          </section>
+        {:else}
+          <div class="notice">
+            <p>
+              {profileState.status === 'failed'
+                ? profileState.error_code
+                  ? messageFor({ code: profileState.error_code, params: {} })
+                  : t('profile.failed')
+                : t('profile.none')}
+            </p>
+            <button type="button" class="btn" disabled={starting} onclick={runProfile}>
+              <Icon name="refresh" size={16} />
+              {t('profile.run')}
+            </button>
+            {#if profileFailed}
+              <span class="fail" role="alert">{t('error.api.error')}</span>
+            {/if}
+          </div>
+        {/if}
+      </div>
+    {/if}
+  {/if}
+{/if}
+
+<style>
+  .back {
+    margin-bottom: var(--s-3);
+  }
+
+  .back a {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-1);
+  }
+
+  .head {
+    margin-bottom: var(--s-4);
+  }
+
+  .head h1 {
+    display: flex;
+    min-width: 0;
+  }
+
+  .muted {
+    color: var(--c-text-muted);
+  }
+
+  .problem,
+  .notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s-3);
+    margin-bottom: var(--s-4);
+    padding: var(--s-3) var(--s-4);
+    border: 1px solid var(--c-line-strong);
+    border-radius: var(--r-2);
+    background: var(--c-surface);
+  }
+
+  .problem {
+    border-color: var(--c-err);
+    background: var(--c-err-tint);
+    color: var(--c-err);
+  }
+
+  .fail {
+    color: var(--c-err);
+  }
+
+  .notice :global(.wrap) {
+    flex: 1;
+    min-width: 12rem;
+  }
+
+  .tabs {
+    display: flex;
+    gap: var(--s-1);
+    margin-bottom: var(--s-4);
+    border-bottom: 1px solid var(--c-line-strong);
+  }
+
+  .tabs button {
+    margin-bottom: -1px;
+    padding: var(--s-2) var(--s-4);
+    border: 1px solid transparent;
+    border-bottom: 0;
+    border-radius: var(--r-2) var(--r-2) 0 0;
+    background: transparent;
+    color: var(--c-text-muted);
+    font: inherit;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .tabs button[aria-selected='true'] {
+    border-color: var(--c-line-strong);
+    background: var(--c-surface);
+    color: var(--c-text);
+    font-weight: 600;
+  }
+
+  .data {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-3);
+    /* the table takes the height that is left, so it scrolls inside the page */
+    height: calc(100vh - var(--topbar-h) - 15rem);
+    min-height: 24rem;
+  }
+
+  .status {
+    min-height: 1.5rem;
+  }
+
+  .split {
+    display: grid;
+    grid-template-columns: minmax(0, 13fr) minmax(16rem, 7fr);
+    gap: var(--s-5);
+    align-items: start;
+  }
+
+  .detail {
+    position: sticky;
+    top: var(--s-4);
+    padding: var(--s-4);
+    border: 1px solid var(--c-line);
+    border-radius: var(--r-2);
+    background: var(--c-surface);
+  }
+
+  .c-missing {
+    width: 6rem;
+  }
+
+  .c-distinct {
+    width: 6.5rem;
+  }
+
+  .c-range {
+    width: 11rem;
+  }
+
+  .c-shape {
+    width: 7.5rem;
+  }
+
+  .pick {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .pick-name {
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .pick-type {
+    overflow: hidden;
+    color: var(--c-text-muted);
+    font-size: var(--fs-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .range {
+    font-size: var(--fs-xs);
+    /* a date range is two long timestamps: let it wrap rather than cut the end off */
+    overflow-wrap: anywhere;
+  }
+
+  .top1 {
+    display: block;
+    overflow: hidden;
+    color: var(--c-text-muted);
+    font-size: var(--fs-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .correlation {
+    margin-top: var(--s-6);
+  }
+
+  .correlation h2 {
+    margin-bottom: var(--s-2);
+  }
+
+  .correlation p {
+    margin-bottom: var(--s-3);
+  }
+
+  @media (max-width: 1100px) {
+    .split {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

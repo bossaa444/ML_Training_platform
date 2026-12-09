@@ -52,6 +52,118 @@ export interface UploadResult {
 export const ENCODINGS = ['auto', 'utf-8', 'cp874', 'gb18030', 'latin-1', 'utf-16'] as const;
 export type EncodingChoice = (typeof ENCODINGS)[number];
 
+export interface DatasetDetail {
+  id: number;
+  name: string;
+  created_by: string | null;
+  created_at: string;
+  versions: Version[];
+}
+
+export const getDataset = (id: number) => request<DatasetDetail>(`/api/datasets/${id}`);
+
+// ---- reading rows ---------------------------------------------------------------------------
+
+export type FilterOp =
+  'eq' | 'ne' | 'gt' | 'ge' | 'lt' | 'le' | 'contains' | 'is_null' | 'not_null';
+
+export interface RowFilter {
+  column: string;
+  op: FilterOp;
+  value?: string;
+}
+
+export interface RowsQuery {
+  offset: number;
+  limit: number;
+  sort?: string | null;
+  desc?: boolean;
+  filters?: RowFilter[];
+  signal?: AbortSignal;
+}
+
+export interface RowsPage {
+  columns: string[];
+  rows: unknown[][];
+  total: number;
+}
+
+export function getRows(id: number, version: number, query: RowsQuery): Promise<RowsPage> {
+  const params = new URLSearchParams({
+    offset: String(query.offset),
+    limit: String(query.limit)
+  });
+  if (query.sort) params.set('sort', query.sort);
+  if (query.desc) params.set('desc', 'true');
+  if (query.filters && query.filters.length > 0) {
+    params.set('filters', JSON.stringify(query.filters));
+  }
+  return request<RowsPage>(`/api/datasets/${id}/versions/${version}/rows?${params}`, {
+    signal: query.signal
+  });
+}
+
+// ---- profile --------------------------------------------------------------------------------
+
+export type ColumnKind = 'numeric' | 'text' | 'boolean' | 'temporal';
+
+export interface Histogram {
+  edges: number[];
+  counts: number[];
+}
+
+export interface TopValue {
+  value: string;
+  count: number;
+}
+
+export interface ColumnProfile {
+  name: string;
+  type: string;
+  kind: ColumnKind;
+  count: number;
+  nulls: number;
+  null_ratio: number;
+  distinct: number;
+  min?: number | string | null;
+  max?: number | string | null;
+  mean?: number | null;
+  std?: number | null;
+  q25?: number | null;
+  median?: number | null;
+  q75?: number | null;
+  histogram?: Histogram;
+  top?: TopValue[];
+}
+
+export interface Correlation {
+  columns: string[];
+  matrix: (number | null)[][];
+  truncated: boolean;
+}
+
+export interface Profile {
+  rows: number;
+  /** False when distinct counts and percentiles are estimates (very large datasets). */
+  exact: boolean;
+  columns: ColumnProfile[];
+  correlation: Correlation | null;
+}
+
+export interface ProfileState {
+  status: 'none' | 'processing' | 'ready' | 'failed';
+  progress: number;
+  error_code: string | null;
+  job_id: number | null;
+  profile: Profile | null;
+}
+
+export const getProfile = (id: number, version: number) =>
+  request<ProfileState>(`/api/datasets/${id}/versions/${version}/profile`);
+
+export const startProfile = (id: number, version: number) =>
+  request<ProfileState>(`/api/datasets/${id}/versions/${version}/profile`, { method: 'POST' });
+
 export const listDatasets = (limit = 50, offset = 0) =>
   request<{ items: Dataset[]; total: number }>(`/api/datasets?limit=${limit}&offset=${offset}`);
 

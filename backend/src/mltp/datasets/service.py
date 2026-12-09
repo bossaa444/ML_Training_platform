@@ -181,11 +181,84 @@ class DatasetService:
                 )
             )
 
+    def set_profile(self, version_id: int, profile: dict[str, Any]) -> None:
+        with self.engine.begin() as conn:
+            conn.execute(
+                update(dataset_versions)
+                .where(dataset_versions.c.id == version_id)
+                .values(profile=profile)
+            )
+
+    def attach_profile_job(self, version_id: int, job_id: int) -> None:
+        with self.engine.begin() as conn:
+            conn.execute(
+                update(dataset_versions)
+                .where(dataset_versions.c.id == version_id)
+                .values(profile_job_id=job_id, profile=None)
+            )
+
     # ---- read ------------------------------------------------------------------------
 
+    def find_version(self, dataset_id: int, version: int) -> Record | None:
+        """The raw row of one version, including its Parquet path. Server side only."""
+        with self.engine.connect() as conn:
+            row = (
+                conn.execute(
+                    select(dataset_versions).where(
+                        dataset_versions.c.dataset_id == dataset_id,
+                        dataset_versions.c.version == version,
+                    )
+                )
+                .mappings()
+                .first()
+            )
+        return dict(row) if row else None
+
+    def get_profile(self, dataset_id: int, version: int) -> Record | None:
+        """The profile and where its job stands. ``None`` if the version does not exist."""
+        record = self.find_version(dataset_id, version)
+        if record is None:
+            return None
+        if record["profile"] is not None:
+            return {
+                "status": "ready",
+                "progress": 1.0,
+                "error_code": None,
+                "job_id": None,
+                "profile": record["profile"],
+            }
+        job_id = record["profile_job_id"]
+        if job_id is None:
+            return {
+                "status": "none",
+                "progress": 0.0,
+                "error_code": None,
+                "job_id": None,
+                "profile": None,
+            }
+        with self.engine.connect() as conn:
+            job = conn.execute(select(jobs).where(jobs.c.id == job_id)).mappings().first()
+        if job is None or job["status"] in ("failed", "cancelled", "succeeded"):
+            # "succeeded" without a stored profile means the result was lost: treat as failed.
+            return {
+                "status": "failed",
+                "progress": 0.0,
+                "error_code": (job["error_code"] if job else None) or "dataset.profile_failed",
+                "job_id": job_id,
+                "profile": None,
+            }
+        return {
+            "status": "processing",
+            "progress": float(job["progress"]),
+            "error_code": None,
+            "job_id": job_id,
+            "profile": None,
+        }
+
     def _versions_query(self) -> Any:
+        # The profile can be large and the lists do not show it, so it is left out here.
         return select(
-            dataset_versions,
+            *[c for c in dataset_versions.c if c.name != "profile"],
             jobs.c.status.label("job_status"),
             jobs.c.progress.label("job_progress"),
             jobs.c.stage.label("job_stage"),

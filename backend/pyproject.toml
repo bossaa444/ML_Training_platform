@@ -46,7 +46,7 @@ src = ["src", "tests"]
 select = ["E", "F", "I", "B", "UP", "S", "SIM"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101"]
+"tests/**" = ["S101", "S608"]  # S608: tests build SQL only from their own temp paths
 
 [tool.mypy]
 python_version = "3.11"

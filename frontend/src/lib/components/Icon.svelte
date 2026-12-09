@@ -15,7 +15,11 @@
     | 'clock'
     | 'spinner'
     | 'stop'
-    | 'refresh';
+    | 'refresh'
+    | 'plus'
+    | 'close'
+    | 'arrow-up'
+    | 'arrow-down';
 
   let { name, size = 20 }: { name: IconName; size?: number } = $props();
 </script>
@@ -87,6 +91,18 @@
   {:else if name === 'refresh'}
     <path d="M20 12a8 8 0 1 1-2.3-5.7" />
     <path d="M20 4v5h-5" />
+  {:else if name === 'plus'}
+    <path d="M12 5v14" />
+    <path d="M5 12h14" />
+  {:else if name === 'close'}
+    <path d="M6 6l12 12" />
+    <path d="M18 6L6 18" />
+  {:else if name === 'arrow-up'}
+    <path d="M12 19V5" />
+    <path d="M6 11l6-6 6 6" />
+  {:else if name === 'arrow-down'}
+    <path d="M12 5v14" />
+    <path d="M6 13l6 6 6-6" />
   {/if}
 </svg>
 

@@ -87,7 +87,13 @@
   - Demo: อัปโหลด CSV ใหญ่ เห็น progress แล้ว dataset ขึ้นในรายการ
   - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6_
 
-- [ ] 6. Dataset explorer (preview, profile, charts)
+- [x] 6. Dataset explorer (preview, profile, charts)
+  - [x] 6.1 backend: `GET /api/datasets/{id}/versions/{v}/rows` (แบ่งหน้า, เรียง, กรองแบบ JSON ที่ตรวจกับรายชื่อคอลัมน์ ค่าส่งเป็น parameter ชนิดคอลัมน์ผ่าน CAST, เพดาน 500 แถว/หน้า, timeout 20 วินาที) และ migration 0003 เก็บ profile
+  - [x] 6.2 backend: งาน `profile_dataset` (นับ/ว่าง/distinct/min/max/mean/std/quartile, histogram 20 ช่อง, ค่าที่พบบ่อย, correlation สูงสุด 30 คอลัมน์ตัวเลข) ต่อคิวเองหลังนำเข้าเสร็จ; `POST .../profile` สั่งคำนวณใหม่ได้; ไม่เกิน 5 ล้านแถวคำนวณแบบ exact เกินนั้นเป็นค่าประมาณและแจ้งในหน้า
+  - [x] 6.3 frontend: หน้า `/datasets/[id]` แท็บ "ข้อมูล" (ตาราง virtual scroll, เรียงที่หัวคอลัมน์, ตัวกรองหลายเงื่อนไข) และ "สรุปคอลัมน์" (ตารางคอลัมน์ + แผงรายละเอียด + correlation); กราฟเป็น SVG/HTML เอง ไม่ใช้ ECharts (ดูหมายเหตุ)
+  - (หมายเหตุ) ไม่ใช้ ECharts ใน task นี้: histogram, แท่งค่าที่พบบ่อยและ heatmap เป็น SVG/HTML ธรรมดา เบากว่ามากและทำงานออฟไลน์; ถ้า task เทรนต้องใช้กราฟเส้น (loss curve) ค่อยตัดสินใจเรื่อง ECharts ตอนนั้น
+  - (หมายเหตุ) ทดสอบ profile เทียบกับโมดูล `statistics` ของ Python แทน pandas เพราะ backend ไม่มี pandas เป็น dependency
+  - (พบจากการ e2e 1 ล้านแถว) task 5 ตั้ง `preserve_insertion_order=false` ทำให้ Parquet สลับลำดับแถวไม่ตรงกับ CSV (แถวแรกกลายเป็น id 116995) ซึ่งทำลายลำดับเวลาของ log โรงงาน จึงแก้เป็น true และเพิ่มเทสต์ตรวจลำดับ
   - preview แบบแบ่งหน้า เรียงและกรองได้ด้วย DuckDB ที่ใช้ parameter
   - งาน profile (ชนิด, ค่าว่าง, distinct, min/max/mean, histogram, ค่าที่พบบ่อย, correlation)
   - ตาราง virtual scroll, แผงสรุปคอลัมน์, ECharts (shape ก่อน)

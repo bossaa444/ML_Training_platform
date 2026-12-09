@@ -16,7 +16,8 @@ from sqlalchemy import (
 
 metadata = MetaData()
 
-# Mirrors migrations/versions/0002_create_datasets.py. The migration is the source of truth.
+# Mirrors migrations/versions/0002_create_datasets.py and 0003. The migrations are the source of
+# truth.
 datasets = Table(
     "datasets",
     metadata,
@@ -45,6 +46,8 @@ dataset_versions = Table(
     Column("types_inferred", Boolean),
     Column("warnings", JSON, nullable=False),
     Column("job_id", Integer),
+    Column("profile", JSON(none_as_null=True)),
+    Column("profile_job_id", Integer),
     Column("error_code", String(64)),
     Column("error_detail", Text),
     Column("created_at", DateTime, nullable=False),

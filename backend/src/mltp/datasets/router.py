@@ -1,13 +1,17 @@
 import shutil
 import uuid
-from typing import Annotated, cast
+from pathlib import Path
+from typing import Annotated, Any, cast
 
 from fastapi import APIRouter, Depends, Query, Request
+from pydantic import TypeAdapter, ValidationError
 
 from mltp.core.errors import ApiError
 from mltp.datasets.encoding import CHOICES
-from mltp.datasets.schemas import DatasetDetail, DatasetList, UploadOut
+from mltp.datasets.query import MAX_PAGE, Filter, QueryError, fetch_page
+from mltp.datasets.schemas import DatasetDetail, DatasetList, ProfileOut, RowsOut, UploadOut
 from mltp.datasets.service import DatasetService
+from mltp.datasets.tables import READY
 from mltp.datasets.upload import (
     UploadError,
     clean_filename,
@@ -100,6 +104,76 @@ def list_datasets(
 ) -> DatasetList:
     items, total = datasets.list_datasets(limit, offset)
     return DatasetList.model_validate({"items": items, "total": total})
+
+
+def _ready_version(datasets: DatasetService, dataset_id: int, version: int) -> dict[str, Any]:
+    record = datasets.find_version(dataset_id, version)
+    if record is None:
+        raise ApiError(404, "dataset.version_not_found", {"id": dataset_id, "version": version})
+    if record["status"] != READY or not record["parquet_path"] or not record["columns"]:
+        raise ApiError(409, "dataset.not_ready", {"id": dataset_id, "version": version})
+    return record
+
+
+@router.get("/{dataset_id}/versions/{version}/rows", response_model=RowsOut)
+def get_rows(
+    dataset_id: int,
+    version: int,
+    datasets: Datasets,
+    settings: Config,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 100,
+    sort: Annotated[str | None, Query(max_length=512)] = None,
+    desc: bool = False,
+    filters: Annotated[str | None, Query(max_length=20000, description="JSON list")] = None,
+) -> RowsOut:
+    """A page of rows, optionally sorted and filtered. Filters are a JSON list of
+    ``{column, op, value}``; they are checked against the dataset's columns and sent to the
+    database as parameters."""
+    record = _ready_version(datasets, dataset_id, version)
+    try:
+        parsed = TypeAdapter(list[Filter]).validate_json(filters) if filters else []
+    except ValidationError as error:
+        raise ApiError(422, "dataset.filter_invalid", {"reason": "malformed"}) from error
+    try:
+        page = fetch_page(
+            Path(record["parquet_path"]),
+            record["columns"],
+            offset=offset,
+            limit=limit,
+            sort=sort,
+            descending=desc,
+            filters=parsed,
+            known_total=record["rows"],
+            memory_limit=settings.duckdb_memory_limit,
+            threads=settings.duckdb_threads,
+            tmp_dir=settings.tmp_dir,
+        )
+    except QueryError as error:
+        status = 504 if error.code == "dataset.query_timeout" else 422
+        raise ApiError(status, error.code, error.params) from error
+    return RowsOut(columns=page.columns, rows=page.rows, total=page.total)
+
+
+@router.get("/{dataset_id}/versions/{version}/profile", response_model=ProfileOut)
+def get_profile(dataset_id: int, version: int, datasets: Datasets) -> ProfileOut:
+    state = datasets.get_profile(dataset_id, version)
+    if state is None:
+        raise ApiError(404, "dataset.version_not_found", {"id": dataset_id, "version": version})
+    return ProfileOut.model_validate(state)
+
+
+@router.post("/{dataset_id}/versions/{version}/profile", response_model=ProfileOut, status_code=202)
+def run_profile_again(dataset_id: int, version: int, datasets: Datasets, jobs: Jobs) -> ProfileOut:
+    """Start the profile again, for a version whose profile failed or was never queued."""
+    record = _ready_version(datasets, dataset_id, version)
+    state = datasets.get_profile(dataset_id, version)
+    if state is not None and state["status"] in ("processing", "ready"):
+        return ProfileOut.model_validate(state)
+    job_id = jobs.enqueue("profile_dataset", {"version_id": record["id"]})
+    datasets.attach_profile_job(record["id"], job_id)
+    state = datasets.get_profile(dataset_id, version)
+    return ProfileOut.model_validate(state)
 
 
 @router.get("/{dataset_id}", response_model=DatasetDetail)

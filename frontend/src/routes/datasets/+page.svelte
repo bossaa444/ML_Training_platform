@@ -227,7 +227,13 @@
             {@const version = dataset.latest}
             <tr>
               <td>
-                <IdBand kind="DS" n={dataset.id} name={dataset.name} />
+                <a
+                  class="open"
+                  href={resolve('/datasets/[id]', { id: String(dataset.id) })}
+                  aria-label={t('datasets.open', { name: dataset.name })}
+                >
+                  <IdBand kind="DS" n={dataset.id} name={dataset.name} />
+                </a>
                 {#if version}
                   <p class="sub" title={version.original_filename}>
                     {version.original_filename} · {t('datasets.uploadedAt', {
@@ -464,6 +470,17 @@
 
   .c-cols {
     width: 5.75rem;
+  }
+
+  .open {
+    display: inline-flex;
+    max-width: 100%;
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .open:hover :global(.name) {
+    text-decoration: underline;
   }
 
   .sub {
