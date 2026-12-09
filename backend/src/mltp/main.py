@@ -17,6 +17,8 @@ from mltp.jobs.router import router as jobs_router
 from mltp.jobs.service import JobService
 from mltp.settings import Settings, get_settings
 from mltp.system.router import router as system_router
+from mltp.training.router import router as training_router
+from mltp.training.service import TrainingService
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -26,13 +28,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # Opened at startup rather than at import, so importing the module has no side effects.
-        for directory in (settings.uploads_dir, settings.datasets_dir, settings.tmp_dir):
+        for directory in (
+            settings.uploads_dir,
+            settings.datasets_dir,
+            settings.tmp_dir,
+            settings.runs_dir,
+        ):
             directory.mkdir(parents=True, exist_ok=True)
         engine = make_engine(settings.db_path)
         upgrade_schema(engine)
         app.state.engine = engine
         app.state.job_service = JobService(engine)
         app.state.dataset_service = DatasetService(engine)
+        app.state.training_service = TrainingService(engine)
         try:
             yield
         finally:
@@ -44,6 +52,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(system_router)
     app.include_router(jobs_router)
     app.include_router(datasets_router)
+    app.include_router(training_router)
 
     # Registered last so the catch-all never shadows an API route.
     if settings.frontend_dir.is_dir():

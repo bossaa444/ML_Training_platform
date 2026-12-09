@@ -116,7 +116,20 @@
   - Demo: แก้ข้อมูลแล้วเห็น preview และบันทึกได้ version 2
   - _Requirements: 3.1, 3.2, 3.3_
 
-- [ ] 8. แกนการเทรน (backend)
+- [x] 8. แกนการเทรน (backend)
+  - [x] 8.1 รายการโมเดล 17 ตัว (scikit-learn, XGBoost, LightGBM, CatBoost และ MLP ของ sklearn แทน Keras) พร้อมคำอธิบายพารามิเตอร์ ช่วงค่า และค่าเริ่มต้นจาก `config/models.yaml` (ค่าในไฟล์ที่ไม่รู้จักหรือเกินช่วงจะถูกข้าม ไม่เชื่อ); พารามิเตอร์ที่ผู้ใช้ส่งมาตรวจชนิดและช่วงก่อนเสมอ ไม่มีทางส่งอะไรอื่นเข้า constructor ของไลบรารี
+  - [x] 8.2 `get_model_recommendation` ย้ายมาเป็นฟังก์ชันล้วน (ใช้ได้กับ regression ด้วย) และ `guess_task` เดาชนิดปัญหาจากคอลัมน์เป้าหมาย
+  - [x] 8.3 pipeline: เติมค่าว่าง, scale เฉพาะโมเดลที่ต้องการ, one-hot (สูงสุด 30 ค่าต่อคอลัมน์), แยกวันที่เป็นปี/เดือน/วัน/วันในสัปดาห์/ชั่วโมง; คอลัมน์ว่างทั้งหมด, ค่าคงที่, และ ID-like ถูกตัดออกพร้อมบันทึกเหตุผล
+  - [x] 8.4 ตรวจ GPU ผ่าน `nvidia-smi` (ไม่ต้องมีไลบรารี deep learning): XGBoost และ CatBoost ใช้ GPU เมื่อพบและผู้ใช้ไม่ปิด, ถ้า GPU ล้มจะเทรนซ้ำบน CPU อัตโนมัติและบันทึกไว้; LightGBM กับ sklearn ใช้ CPU
+  - [x] 8.5 สุ่มตัวอย่าง stratified เมื่อประมาณว่าเกินงบ RAM (`MLTP_TRAIN_MEMORY_BUDGET_MB`, ประมาณจากจำนวนคอลัมน์หลังเข้ารหัสจริง) ใช้ hash ของเลขแถวกับ seed จึงได้แถวชุดเดิมเสมอ และบันทึกลง run ว่าใช้ตัวอย่าง
+  - [x] 8.6 ผลลัพธ์: metrics, confusion matrix, ROC (สองคลาสหรือ one-vs-rest), feature importance รายคอลัมน์ (จากโมเดลเองหรือ permutation), residual และ histogram
+  - [x] 8.7 ตาราง `experiments` และ `runs` (migration 0005), `POST /api/runs`, `GET /api/runs[/{id}]`, `GET /api/experiments[/{id}]`, `GET /api/training/{models,system}`, `POST /api/training/{recommend,suggest-task}`; run ใน dataset และ target เดียวกันอยู่ experiment เดียวกัน
+  - [x] 8.8 ไฟล์โมเดลบันทึกด้วย joblib พร้อม SHA-256 เก็บในฐานข้อมูล และโหลดได้เมื่อ hash ตรงเท่านั้น (pickle ที่ถูกแก้หรือสลับไฟล์ไม่ถูกเปิดเลย); โมเดลตรวจคอลัมน์ที่ขาดและแจ้ง error ที่ระบุคอลัมน์
+  - [x] 8.9 เทรนใน process แยก (`python -m mltp.training.child`): ยกเลิกได้จริงด้วยการ kill, โมเดลที่ใช้ RAM เกินล้มเฉพาะงาน, GPU ถูกคืนเมื่อจบ; รายงาน progress เป็นขั้น (load, split, fit, evaluate, save)
+  - [x] 8.10 ตรวจ: ruff, mypy 63 ไฟล์, pytest 451 เทส (ทุกโมเดลเทรนได้ทั้ง classification และ regression, seed เดิมได้ผลเดิม, ไฟล์ที่ถูกแก้โหลดไม่ได้, ยกเลิกกลางเทรน)
+  - [x] 8.11 e2e process จริงกับตาราง 1,000,000 แถว (ดู `docs`/รายงาน): LightGBM 10 วินาที accuracy 0.928, XGBoost บน GPU RTX 3050 จริง (`device=cuda`) 10 วินาที, seed เดิมได้ metrics และ report เหมือนกันทุกตัวเลข, ยกเลิกกลางเทรน 0.4 วินาทีและไม่มี process ค้าง
+  - (พบจากการ e2e) งบ RAM เป็นค่าประมาณไม่ใช่เพดานแข็ง: process เทรนใช้ RAM สูงสุด 735 MB กับงบ 100 MB ตอนนี้ปรับตัวคูณและนับความกว้างตามคอลัมน์ที่เข้ารหัสจริงให้ใกล้ค่าที่วัดได้
+  - ยังไม่ได้ตรวจ: CatBoost บน GPU จริง, Docker image (เพิ่ม `libgomp1` กับ `config/` แล้วแต่ยังไม่ได้ build), progress ระหว่างรอบของการ boost (ตอนนี้รายงานเป็นขั้น), ตารางที่มีหลายร้อยคอลัมน์ข้อความ
   - ย้ายรายชื่อโมเดล, hyperparameter, `get_model_recommendation` จาก legacy มาเป็นฟังก์ชันล้วน
   - sklearn `Pipeline` (imputing, scaling, encoding), ตรวจ GPU, สุ่มตัวอย่าง stratified เมื่อเกินงบ RAM
   - joblib + hash + metadata, ตาราง `experiments` และ `runs`, อ่านค่าเริ่มต้นจาก `config/models.yaml`, ใช้ sklearn MLP แทน Keras

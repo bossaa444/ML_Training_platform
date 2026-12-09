@@ -45,6 +45,15 @@ flowchart LR
 - ข้อความแปลอยู่ใน `frontend/src/lib/i18n/` เท่านั้น backend ส่ง error เป็นรหัส (เช่น `dataset.csv_invalid`)
 - ตั้งชื่อ: Python `snake_case`, component Svelte `PascalCase.svelte`, โฟลเดอร์ route `kebab-case`
 
+## การเทรนโมเดล (`backend/src/mltp/training/`)
+
+1. `POST /api/runs` ตรวจคำขอ (โมเดล พารามิเตอร์ และคอลัมน์) แล้วสร้าง run ใน experiment ของ dataset และ target นั้น พร้อมต่อคิวงาน `train_model`
+2. worker รับงาน เขียน `spec.json` ลง `data/runs/<id>/` แล้วเปิด process แยก (`python -m mltp.training.child`) ให้เทรน
+3. process นั้นอ่านตารางจาก Parquet ด้วย DuckDB (สุ่มแบบ stratified ถ้าเกินงบ RAM) สร้าง sklearn `Pipeline` (เติมค่าว่าง, scale, one-hot, แยกวันที่) เทรน วัดผล และบันทึก `model.joblib`
+4. worker อ่านผลจาก `result.json` เก็บ metrics กับ report ใน SQLite และเก็บ SHA-256 ของไฟล์โมเดล ส่วนการยกเลิกคือการ kill process เทรนจริง
+
+ไฟล์โมเดลเป็น pickle จึงโหลดได้เมื่อ SHA-256 ตรงกับที่บันทึกตอนเทรนเท่านั้น (`bundle.load_bundle`)
+
 ## ความปลอดภัย
 
 - SQL ใช้ parameter เสมอ

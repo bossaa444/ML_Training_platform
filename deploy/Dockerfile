@@ -13,7 +13,13 @@ FROM python:3.11-slim AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     MLTP_DATA_DIR=/data \
-    MLTP_FRONTEND_DIR=/app/frontend/build
+    MLTP_FRONTEND_DIR=/app/frontend/build \
+    MLTP_CONFIG_DIR=/app/config
+
+# XGBoost and LightGBM need the OpenMP runtime, which the slim image leaves out.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app/backend
 COPY backend/pyproject.toml ./
@@ -21,6 +27,7 @@ COPY backend/src ./src
 RUN pip install --no-cache-dir .
 
 COPY --from=frontend /app/frontend/build /app/frontend/build
+COPY config /app/config
 
 RUN useradd --create-home --uid 1000 app && mkdir -p /data && chown app /data
 USER app

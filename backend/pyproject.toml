@@ -14,6 +14,14 @@ dependencies = [
   "sqlalchemy>=2.0",
   "alembic>=1.13",
   "duckdb>=1.1",
+  "numpy>=1.26",
+  "pandas>=2.2",
+  "scikit-learn>=1.5",
+  "joblib>=1.4",
+  "xgboost>=2.1",
+  "lightgbm>=4.5",
+  "catboost>=1.2.7",
+  "pyyaml>=6.0",
 ]
 
 [project.optional-dependencies]
@@ -60,3 +68,9 @@ packages = ["mltp"]
 [[tool.mypy.overrides]]
 module = ["duckdb", "duckdb.*"]
 ignore_missing_imports = true
+
+# These libraries ship little or no type information; what we do with them is covered by tests.
+[[tool.mypy.overrides]]
+module = ["sklearn", "sklearn.*", "xgboost", "lightgbm", "catboost", "joblib", "yaml", "pandas", "pandas.*"]
+ignore_missing_imports = true
+follow_imports = "skip"

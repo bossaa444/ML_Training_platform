@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -28,6 +29,23 @@ class Settings(BaseSettings):
         default="2GB", description="RAM DuckDB may use; beyond it, work spills to data/tmp."
     )
     duckdb_threads: int | None = Field(default=None, ge=1, description="Default: all cores.")
+
+    train_memory_budget_mb: int = Field(
+        default=2048, ge=64, description="RAM a training run plans for; bigger tables are sampled."
+    )
+    train_threads: int | None = Field(default=None, ge=1, description="Default: all cores.")
+    gpu: Literal["auto", "off"] = Field(
+        default="auto", description="`auto` uses an NVIDIA GPU when found; `off` never does."
+    )
+    config_dir: Path = Field(default=REPO_ROOT / "config", description="Holds models.yaml.")
+
+    @property
+    def models_config(self) -> Path:
+        return self.config_dir / "models.yaml"
+
+    @property
+    def runs_dir(self) -> Path:
+        return self.data_dir / "runs"
 
     @property
     def db_path(self) -> Path:

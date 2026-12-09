@@ -41,6 +41,19 @@ cd ..; .\scripts\dev.ps1    # เปิด API ที่ :8000 และหน�
 
 ตรวจคุณภาพ: `cd backend; ruff check . ; mypy src ; pytest` และ `cd frontend; npm run lint; npm run check; npm test`
 
+## ตั้งค่าการเทรน
+
+ค่าเริ่มต้นของโมเดลอยู่ใน `config/models.yaml` (หัวข้อ `tabular`) ส่วนค่าของเซิร์ฟเวอร์ตั้งด้วยตัวแปรแวดล้อม:
+
+| ตัวแปร | ค่าเริ่มต้น | ความหมาย |
+| --- | --- | --- |
+| `MLTP_TRAIN_MEMORY_BUDGET_MB` | 2048 | RAM ที่การเทรนวางแผนไว้ ตารางที่ใหญ่กว่านี้จะถูกสุ่มแบบ stratified แล้วบอกผู้ใช้ |
+| `MLTP_TRAIN_THREADS` | ทุก core | จำนวน thread ที่โมเดลใช้ |
+| `MLTP_GPU` | `auto` | `auto` ใช้ GPU NVIDIA เมื่อพบ (XGBoost, CatBoost) ส่วน `off` ใช้ CPU เสมอ |
+| `MLTP_CONFIG_DIR` | `config/` | โฟลเดอร์ที่มี `models.yaml` |
+
+การเทรนแต่ละครั้งรันใน process แยก ยกเลิกได้จริง และถ้าโมเดลใช้ RAM เกินก็ล้มเฉพาะงานนั้น
+
 ## ใช้แอป Streamlit เดิม (legacy)
 
 ```powershell
