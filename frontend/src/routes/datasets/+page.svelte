@@ -1,41 +1,405 @@
 <script lang="ts">
-  import ApiStatus from '#lib/components/ApiStatus.svelte';
+  import { onMount } from 'svelte';
+  import { resolve } from '$app/paths';
+  import { ENCODINGS, listDatasets, uploadCsv, type Dataset } from '#lib/api/datasets.js';
+  import { cancelJob } from '#lib/api/jobs.js';
+  import DatasetStatus from '#lib/components/DatasetStatus.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
-  import { t } from '#lib/i18n/index.svelte.js';
   import Icon from '#lib/components/Icon.svelte';
+  import IdBand from '#lib/components/IdBand.svelte';
+  import ProgressBar from '#lib/components/ProgressBar.svelte';
+  import { describeError, messageFor, stageLabel } from '#lib/errors.js';
+  import { formatBytes, formatCount, formatWhen } from '#lib/format.js';
+  import { localeTag, t } from '#lib/i18n/index.svelte.js';
+  import { refreshSummary } from '#lib/jobs.svelte.js';
+  import { percent } from '#lib/jobs-format.js';
+  import { UploadQueue } from '#lib/uploads.svelte.js';
+
+  const PAGE = 50;
+  const POLL_MS = 2000;
+
+  let items = $state<Dataset[]>([]);
+  let total = $state(0);
+  let limit = $state(PAGE);
+  let loading = $state(true);
+  let loadFailed = $state(false);
+  let actionError = $state<string | null>(null);
+  let encoding = $state('auto');
+  let fileInput = $state<HTMLInputElement | null>(null);
+  let dragging = $state(false);
+  let dragDepth = 0;
+
+  const queue = new UploadQueue({ upload: uploadCsv, onUploaded: () => void load() });
+
+  const processing = $derived(items.filter((d) => d.latest?.status === 'processing'));
+
+  async function load() {
+    try {
+      const page = await listDatasets(limit);
+      items = page.items;
+      total = page.total;
+      loadFailed = false;
+    } catch {
+      loadFailed = true;
+    } finally {
+      loading = false;
+    }
+    void refreshSummary();
+  }
+
+  async function cancelImport(jobId: number | undefined) {
+    if (jobId === undefined) return;
+    actionError = null;
+    try {
+      await cancelJob(jobId);
+    } catch (error) {
+      actionError = describeError(error);
+    }
+    await load();
+  }
+
+  // ---- choosing and dropping files --------------------------------------------------------
+
+  function choose(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    queue.add(Array.from(input.files ?? []), encoding);
+    input.value = ''; // so choosing the same file again still fires
+  }
+
+  const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes('Files') ?? false;
+
+  function onDragEnter(event: DragEvent) {
+    if (!hasFiles(event)) return;
+    dragDepth++;
+    dragging = true;
+  }
+
+  function onDragOver(event: DragEvent) {
+    if (hasFiles(event)) event.preventDefault(); // required, or the browser refuses the drop
+  }
+
+  function onDragLeave(event: DragEvent) {
+    if (!hasFiles(event)) return;
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0) dragging = false;
+  }
+
+  function onDrop(event: DragEvent) {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    dragDepth = 0;
+    dragging = false;
+    queue.add(Array.from(event.dataTransfer?.files ?? []), encoding);
+  }
+
+  onMount(() => {
+    void load();
+    const poll = setInterval(() => {
+      if (processing.length > 0 && !document.hidden) void load();
+    }, POLL_MS);
+    return () => clearInterval(poll);
+  });
+
+  const when = (iso: string) => formatWhen(iso, localeTag());
 </script>
 
+<svelte:window
+  ondragenter={onDragEnter}
+  ondragover={onDragOver}
+  ondragleave={onDragLeave}
+  ondrop={onDrop}
+/>
+
 <div class="head">
-  <h1>{t('nav.datasets')}</h1>
-  <button type="button" class="btn btn-primary" disabled title={t('common.notAvailable')}>
-    <Icon name="upload" size={18} />
-    {t('datasets.upload')}
-  </button>
+  <div>
+    <h1>{t('nav.datasets')}</h1>
+    {#if !loading && !loadFailed}
+      <p class="muted">{t('datasets.total', { count: total })}</p>
+    {/if}
+  </div>
+  <div class="actions">
+    <input
+      bind:this={fileInput}
+      type="file"
+      accept=".csv,text/csv"
+      multiple
+      hidden
+      onchange={choose}
+    />
+    <button type="button" class="btn btn-primary" onclick={() => fileInput?.click()}>
+      <Icon name="upload" size={18} />
+      {t('datasets.upload')}
+    </button>
+  </div>
 </div>
+
+<details class="options">
+  <summary>{t('datasets.options')}</summary>
+  <label>
+    <span>{t('datasets.encoding')}</span>
+    <select bind:value={encoding}>
+      {#each ENCODINGS as code (code)}
+        <option value={code}>{t(`datasets.encoding.${code}`)}</option>
+      {/each}
+    </select>
+  </label>
+  <p class="muted measure">{t('datasets.encoding.help')}</p>
+</details>
+
+{#if actionError}
+  <p class="problem" role="alert">
+    <Icon name="alert" size={18} />
+    {actionError}
+  </p>
+{/if}
 
 <div class="grid">
-  <section aria-labelledby="ds-title">
-    <h2 id="ds-title" class="sr-only">{t('nav.datasets')}</h2>
-    <EmptyState icon="datasets" title={t('datasets.empty.title')} body={t('datasets.empty.body')} />
+  <section aria-label={t('nav.datasets')} class="main">
+    {#if queue.items.length > 0}
+      <ul class="uploads" aria-label={t('datasets.upload')}>
+        {#each queue.items as item (item.key)}
+          <li data-state={item.state}>
+            <div class="upload-head">
+              <span class="file-name">{item.name}</span>
+              <span class="muted size">{formatBytes(item.size, localeTag())}</span>
+              {#if item.state === 'failed'}
+                <button type="button" class="btn small" onclick={() => queue.dismiss(item.key)}>
+                  {t('datasets.upload.dismiss')}
+                </button>
+              {:else}
+                <button type="button" class="btn small" onclick={() => queue.cancel(item.key)}>
+                  {t('datasets.upload.cancel')}
+                </button>
+              {/if}
+            </div>
+            {#if item.state === 'uploading'}
+              <ProgressBar
+                value={item.size ? Math.min(99, Math.round((item.loaded / item.size) * 100)) : 0}
+                label={`${t('datasets.upload.sending')} ${item.name}`}
+              />
+            {:else if item.state === 'queued'}
+              <p class="muted">{t('datasets.upload.waiting')}</p>
+            {:else if item.error}
+              <p class="problem inline" role="alert">
+                <Icon name="alert" size={16} />
+                <span>{t('datasets.upload.failed')}: {messageFor(item.error)}</span>
+              </p>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    {/if}
+
+    {#if loading}
+      <p class="muted" role="status">{t('datasets.loading')}</p>
+    {:else if loadFailed && items.length === 0}
+      <p class="problem" role="alert">
+        <Icon name="alert" size={18} />
+        {t('datasets.loadError')}
+        <button type="button" class="btn" onclick={() => load()}>{t('api.retry')}</button>
+      </p>
+    {:else if items.length === 0}
+      <EmptyState
+        icon="datasets"
+        title={t('datasets.empty.title')}
+        body={t('datasets.empty.body')}
+      />
+    {:else}
+      <table class="table fixed">
+        <colgroup>
+          <col />
+          <col class="c-status" />
+          <col class="c-num" />
+          <col class="c-cols" />
+          <col class="c-num" />
+        </colgroup>
+        <thead>
+          <tr>
+            <th>{t('col.name')}</th>
+            <th>{t('datasets.col.status')}</th>
+            <th class="num">{t('col.rows')}</th>
+            <th class="num">{t('datasets.col.columns')}</th>
+            <th class="num">{t('col.size')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each items as dataset (dataset.id)}
+            {@const version = dataset.latest}
+            <tr>
+              <td>
+                <IdBand kind="DS" n={dataset.id} name={dataset.name} />
+                {#if version}
+                  <p class="sub" title={version.original_filename}>
+                    {version.original_filename} · {t('datasets.uploadedAt', {
+                      when: when(version.created_at)
+                    })}
+                  </p>
+                  {#if version.status === 'failed' && version.error_code}
+                    <p class="problem inline" role="alert" title={version.error_detail ?? ''}>
+                      <Icon name="alert" size={16} />
+                      <span>{messageFor({ code: version.error_code, params: {} })}</span>
+                    </p>
+                  {/if}
+                  {#each version.warnings as warning (warning)}
+                    <p class="warning">
+                      <Icon name="alert" size={16} />
+                      <span>{t(`warning.${warning}`)}</span>
+                    </p>
+                  {/each}
+                {/if}
+              </td>
+              <td>
+                {#if version}
+                  <DatasetStatus status={version.status} />
+                  {#if version.status === 'processing' && version.job}
+                    <ProgressBar
+                      value={percent({ progress: version.job.progress, status: 'running' })}
+                      label={`${t('datasets.status.processing')} DS-${dataset.id}`}
+                    />
+                  {/if}
+                {/if}
+              </td>
+              <td class="num">{formatCount(version?.rows, localeTag())}</td>
+              <td class="num">{formatCount(version?.columns?.length, localeTag())}</td>
+              <td class="num">
+                {version?.size_bytes != null ? formatBytes(version.size_bytes, localeTag()) : '–'}
+              </td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+
+      {#if items.length < total}
+        <button type="button" class="btn more" onclick={() => ((limit += PAGE), load())}>
+          {t('jobs.more')}
+        </button>
+      {/if}
+    {/if}
   </section>
 
-  <section aria-labelledby="run-title" class="running">
-    <h2 id="run-title">{t('jobs.runningNow')}</h2>
-    <p class="muted">{t('jobs.idle')}</p>
-  </section>
+  <aside class="running" aria-label={t('jobs.runningNow')}>
+    <h2>{t('jobs.runningNow')}</h2>
+    {#if processing.length === 0}
+      <p class="muted">{t('datasets.running.none')}</p>
+    {:else}
+      <ul>
+        {#each processing as dataset (dataset.id)}
+          {@const job = dataset.latest?.job}
+          <li>
+            <IdBand kind="DS" n={dataset.id} name={dataset.name} />
+            {#if job}
+              <ProgressBar
+                value={percent({ progress: job.progress, status: 'running' })}
+                label={`${t('datasets.status.processing')} DS-${dataset.id}`}
+              />
+              <div class="run-foot">
+                <span class="muted">
+                  {job.status === 'queued'
+                    ? t('jobs.status.queued')
+                    : job.stage
+                      ? stageLabel(job.stage)
+                      : t('jobs.status.running')}
+                </span>
+                <button type="button" class="btn small" onclick={() => cancelImport(job.id)}>
+                  {t('jobs.cancel')}
+                </button>
+              </div>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    <a class="all" href={resolve('/jobs')}>{t('datasets.running.all')}</a>
+  </aside>
 </div>
 
-<footer>
-  <ApiStatus />
-</footer>
+{#if dragging}
+  <div class="drop" aria-hidden="true">
+    <Icon name="upload" size={32} />
+    <p>{t('datasets.drop')}</p>
+  </div>
+{/if}
 
 <style>
   .head {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     justify-content: space-between;
     gap: var(--s-4);
+    margin-bottom: var(--s-3);
+  }
+
+  .muted {
+    color: var(--c-text-muted);
+  }
+
+  .options {
     margin-bottom: var(--s-5);
+  }
+
+  .options summary {
+    width: max-content;
+    color: var(--c-text-muted);
+    cursor: pointer;
+  }
+
+  .options label {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-1);
+    width: max-content;
+    margin-top: var(--s-3);
+  }
+
+  select {
+    min-height: 2rem;
+    padding: 0 var(--s-3);
+    border: 1px solid var(--c-line-strong);
+    border-radius: var(--r-2);
+    background: var(--c-surface-raised);
+    color: var(--c-text);
+    font: inherit;
+  }
+
+  .options p {
+    margin-top: var(--s-2);
+  }
+
+  .problem {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--s-2);
+    margin-bottom: var(--s-4);
+    padding: var(--s-3) var(--s-4);
+    border: 1px solid var(--c-err);
+    border-radius: var(--r-2);
+    background: var(--c-err-tint);
+    color: var(--c-err);
+  }
+
+  .problem :global(svg),
+  .warning :global(svg) {
+    flex-shrink: 0;
+  }
+
+  .problem.inline {
+    flex-wrap: nowrap;
+    align-items: flex-start;
+    margin: var(--s-1) 0 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font-size: var(--fs-xs);
+  }
+
+  .warning {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--s-1);
+    margin-top: var(--s-1);
+    color: var(--c-warn);
+    font-size: var(--fs-xs);
   }
 
   .grid {
@@ -43,6 +407,76 @@
     grid-template-columns: minmax(0, 13fr) minmax(16rem, 7fr);
     gap: var(--s-5);
     align-items: start;
+  }
+
+  .main {
+    min-width: 0;
+  }
+
+  .uploads {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-2);
+    margin: 0 0 var(--s-4);
+    padding: 0;
+    list-style: none;
+  }
+
+  .uploads li {
+    padding: var(--s-3);
+    border: 1px solid var(--c-line);
+    border-radius: var(--r-2);
+    background: var(--c-surface);
+  }
+
+  .upload-head {
+    display: flex;
+    align-items: center;
+    gap: var(--s-3);
+    margin-bottom: var(--s-2);
+  }
+
+  .file-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+  }
+
+  .size {
+    white-space: nowrap;
+  }
+
+  .small {
+    min-height: 1.75rem;
+    padding: 0 var(--s-3);
+  }
+
+  .c-status {
+    width: 10.5rem;
+  }
+
+  .c-num {
+    width: 6.75rem;
+  }
+
+  .c-cols {
+    width: 5.75rem;
+  }
+
+  .sub {
+    margin-top: var(--s-1);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--c-text-muted);
+    font-size: var(--fs-xs);
+  }
+
+  .more {
+    margin-top: var(--s-3);
   }
 
   .running {
@@ -53,14 +487,52 @@
   }
 
   .running h2 {
-    margin-bottom: var(--s-2);
+    margin-bottom: var(--s-3);
   }
 
-  .muted {
-    color: var(--c-text-muted);
+  .running ul {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
   }
 
-  footer {
-    margin-top: var(--s-6);
+  .run-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s-2);
+    margin-top: var(--s-1);
+  }
+
+  .all {
+    display: inline-block;
+    margin-top: var(--s-4);
+  }
+
+  .drop {
+    position: fixed;
+    inset: var(--s-4);
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--s-2);
+    border: 2px dashed var(--c-select);
+    border-radius: var(--r-2);
+    background: color-mix(in srgb, var(--c-select-tint) 92%, transparent);
+    color: var(--c-select);
+    font-size: var(--fs-lg);
+    font-weight: 600;
+    pointer-events: none;
+  }
+
+  @media (max-width: 1100px) {
+    .grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 </style>

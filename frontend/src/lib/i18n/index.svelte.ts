@@ -34,3 +34,15 @@ export function setLocale(locale: Locale): void {
 export function t(key: string, params?: Params): string {
   return translate(DICTIONARIES[i18n.locale], DICTIONARIES.en, key, params);
 }
+
+/** True if the English dictionary has `key`, so a caller can fall back to raw text. */
+export function has(key: string): boolean {
+  return key in DICTIONARIES.en;
+}
+
+const TAGS: Record<Locale, string> = { th: 'th-TH', en: 'en-US', zh: 'zh-CN' };
+
+/** BCP 47 tag for number and date formatting. Thai dates use the Buddhist calendar, as Thais read them. */
+export function localeTag(): string {
+  return TAGS[i18n.locale];
+}

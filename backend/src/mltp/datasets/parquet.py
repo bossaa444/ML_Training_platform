@@ -116,6 +116,17 @@ def _looks_unsplit(columns: list[dict[str, str]]) -> bool:
     return len(columns) == 1 and any(sep in columns[0]["name"] for sep in SEPARATORS)
 
 
+def _count_lines(path: Path) -> int:
+    """Physical lines in the file, counted in chunks so memory stays flat."""
+    count = 0
+    last = b"\n"
+    with path.open("rb") as handle:
+        while chunk := handle.read(8 * 1024 * 1024):
+            count += chunk.count(b"\n")
+            last = chunk[-1:]
+    return count + (0 if last == b"\n" else 1)
+
+
 def _describe(parquet: Path) -> tuple[int, list[dict[str, str]]]:
     con = duckdb.connect(":memory:")
     try:
@@ -186,6 +197,14 @@ def convert_csv_to_parquet(
                 "dataset.csv_invalid",
                 f"the columns could not be told apart (one column named {columns[0]['name']!r}); "
                 "the file may be malformed or use an unusual separator",
+            )
+        data_lines = _count_lines(csv) - 1  # minus the header
+        if rows * 2 < data_lines:
+            out.unlink(missing_ok=True)
+            raise CsvInvalid(
+                "dataset.csv_invalid",
+                f"only {rows} of about {data_lines} lines were read; rows with a different "
+                "number of fields were probably skipped",
             )
         return ParquetResult(
             rows=rows,

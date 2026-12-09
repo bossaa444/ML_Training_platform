@@ -153,8 +153,13 @@ def test_a_header_without_rows_is_rejected_and_leaves_nothing(tmp_path: Path) ->
 
 @pytest.mark.parametrize(
     "text",
-    ["a,b,c\n1,2,3\n4,5,6,7,8\n9,9,9\n", "a,b,c\n1,2,3\n4,5\n6,7,8\n"],
-    ids=["row_too_long", "row_too_short"],
+    [
+        "a,b,c\n1,2,3\n4,5,6,7,8\n9,9,9\n",
+        "a,b,c\n1,2,3\n4,5\n6,7,8\n",
+        # DuckDB's sniffer settles on the widest later row and silently drops the rest
+        "a,b,c\n1,2,3\n4,5\n6,7,8,9,10\n",
+    ],
+    ids=["row_too_long", "row_too_short", "sniffer_drops_rows"],
 )
 def test_rows_that_disagree_about_the_columns_are_refused_not_misread(
     tmp_path: Path, text: str
@@ -170,6 +175,15 @@ def test_rows_that_disagree_about_the_columns_are_refused_not_misread(
     assert caught.value.detail
     assert not (tmp_path / "out" / "data.parquet").exists()
     assert not (tmp_path / "out" / "data.parquet.part").exists()
+
+
+def test_quoted_fields_that_span_lines_do_not_trip_the_lost_rows_check(tmp_path: Path) -> None:
+    csv = tmp_path / "a.csv"
+    csv.write_text('id,note\n1,"line one\nline two"\n2,"x\ny"\n3,plain\n', encoding="utf-8")
+
+    result = convert(csv, tmp_path)
+
+    assert result.rows == 3
 
 
 def test_a_missing_file_is_a_clean_error(tmp_path: Path) -> None:

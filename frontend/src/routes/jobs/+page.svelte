@@ -7,6 +7,7 @@
   import IdBand from '#lib/components/IdBand.svelte';
   import ProgressBar from '#lib/components/ProgressBar.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import { stageLabel } from '#lib/errors.js';
   import { t } from '#lib/i18n/index.svelte.js';
   import { refreshSummary } from '#lib/jobs.svelte.js';
   import { durationParts, durationSeconds, errorKey, isActive, percent } from '#lib/jobs-format.js';
@@ -248,7 +249,7 @@
           </dd>
           {#if selected.stage}
             <dt>{t('jobs.detail.stage')}</dt>
-            <dd>{selected.stage}</dd>
+            <dd>{stageLabel(selected.stage)}</dd>
           {/if}
           <dt>{t('jobs.col.started')}</dt>
           <dd>{startedAt(selected)}</dd>
