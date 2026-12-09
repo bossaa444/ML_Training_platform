@@ -18,6 +18,20 @@ export function cellText(value: unknown): string {
   return String(value);
 }
 
+const FLOATING = /^(DOUBLE|FLOAT|REAL)/i;
+
+/**
+ * A cell as shown on screen. Decimal numbers are cut to 12 significant digits, because a
+ * computed value such as 53.09 * 1.8 + 32 is stored as 127.56200000000001 and that noise helps
+ * nobody. Whole numbers and text are shown as they are, and the tooltip keeps every digit.
+ */
+export function cellDisplay(value: unknown, type: string): string {
+  if (typeof value === 'number' && FLOATING.test(type) && Number.isFinite(value)) {
+    return String(Number(value.toPrecision(12)));
+  }
+  return cellText(value);
+}
+
 /** A statistic for a summary: at most six significant digits, grouped for the language. */
 export function formatStat(value: number | string | null | undefined, localeTag = 'en-US'): string {
   if (value === null || value === undefined) return '–';

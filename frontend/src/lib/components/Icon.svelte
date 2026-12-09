@@ -19,7 +19,9 @@
     | 'plus'
     | 'close'
     | 'arrow-up'
-    | 'arrow-down';
+    | 'arrow-down'
+    | 'edit'
+    | 'trash';
 
   let { name, size = 20 }: { name: IconName; size?: number } = $props();
 </script>
@@ -103,6 +105,13 @@
   {:else if name === 'arrow-down'}
     <path d="M12 5v14" />
     <path d="M6 13l6 6 6-6" />
+  {:else if name === 'edit'}
+    <path d="M4 20h4L19 9l-4-4L4 16z" />
+    <path d="M13 7l4 4" />
+  {:else if name === 'trash'}
+    <path d="M5 7h14" />
+    <path d="M9 7V4h6v3" />
+    <path d="M7 7l1 13h8l1-13" />
   {/if}
 </svg>
 

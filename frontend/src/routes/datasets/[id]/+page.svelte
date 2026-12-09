@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { resolve } from '$app/paths';
   import {
@@ -25,6 +26,7 @@
   import { messageFor } from '#lib/errors.js';
   import { formatStat, percentText } from '#lib/explore/columns.js';
   import { RowStore } from '#lib/explore/rows.svelte.js';
+  import { pickVersion, requestedVersion, withQuery } from '#lib/explore/versions.js';
   import { formatBytes, formatCount } from '#lib/format.js';
   import { localeTag, t } from '#lib/i18n/index.svelte.js';
 
@@ -40,7 +42,9 @@
   // `?tab=columns` opens the summary directly, so a colleague can be sent straight to it.
   let tab = $state<Tab>(page.url.searchParams.get('tab') === 'columns' ? 'columns' : 'data');
 
-  const version = $derived(detail?.versions[0] ?? null);
+  const version = $derived(
+    pickVersion(detail?.versions ?? [], requestedVersion(page.url.searchParams))
+  );
   const isReady = $derived(version?.status === 'ready');
   const columns = $derived(version?.columns ?? []);
   const tag = $derived(localeTag());
@@ -166,6 +170,37 @@
   const profile = $derived(profileState?.status === 'ready' ? profileState.profile : null);
   const chosen = $derived(profile?.columns.find((c) => c.name === selected) ?? profile?.columns[0]);
 
+  // A different version has different columns, so a sort, filters or a chosen column from the
+  // last one could point at something that no longer exists.
+  $effect(() => {
+    void version?.version;
+    untrack(() => {
+      sort = null;
+      desc = false;
+      drafts.length = 0;
+      profileState = null;
+      selected = null;
+    });
+  });
+
+  function showVersion(number: number) {
+    const address = withQuery(resolve('/datasets/[id]', { id: String(datasetId) }), {
+      v: number,
+      tab: tab === 'columns' ? 'columns' : undefined
+    });
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- the path comes from resolve(); only a query string is added
+    void goto(address);
+  }
+
+  const versionLabel = (v: {
+    version: number;
+    rows: number | null;
+    source_version: number | null;
+  }) =>
+    `v${v.version} · ${t('explore.version.rows', { rows: formatCount(v.rows, tag) })}${
+      v.source_version ? ` · ${t('explore.version.from', { n: v.source_version })}` : ''
+    }`;
+
   // ---- tabs -------------------------------------------------------------------------------
 
   function onTabKey(event: KeyboardEvent) {
@@ -195,15 +230,44 @@
 {:else}
   <header class="head">
     <h1><IdBand kind="DS" n={detail.id} name={detail.name} /></h1>
-    {#if isReady}
-      <p class="muted">
-        {t('explore.meta', {
-          rows: formatCount(version.rows, tag),
-          columns: formatCount(columns.length, tag),
-          size: version.size_bytes != null ? formatBytes(version.size_bytes, tag) : '–'
-        })}
-      </p>
-    {/if}
+    <div class="head-row">
+      {#if isReady}
+        <p class="muted">
+          {t('explore.meta', {
+            rows: formatCount(version.rows, tag),
+            columns: formatCount(columns.length, tag),
+            size: version.size_bytes != null ? formatBytes(version.size_bytes, tag) : '–'
+          })}
+        </p>
+      {/if}
+      {#if detail.versions.length > 1}
+        <label class="version">
+          <span>{t('explore.version.label')}</span>
+          <select
+            value={version.version}
+            onchange={(event) => showVersion(Number(event.currentTarget.value))}
+          >
+            {#each detail.versions as v (v.version)}
+              <option value={v.version}>{versionLabel(v)}</option>
+            {/each}
+          </select>
+        </label>
+      {/if}
+      {#if isReady}
+        <!-- The path comes from resolve(); only a query string is added to it. -->
+        <!-- eslint-disable svelte/no-navigation-without-resolve -->
+        <a
+          class="btn prepare"
+          href={withQuery(resolve('/datasets/[id]/prepare', { id: String(detail.id) }), {
+            v: version.version
+          })}
+        >
+          <Icon name="refresh" size={16} />
+          {t('explore.prepare')}
+        </a>
+        <!-- eslint-enable svelte/no-navigation-without-resolve -->
+      {/if}
+    </div>
   </header>
 
   {#if version.status === 'processing'}
@@ -429,6 +493,35 @@
 
   .muted {
     color: var(--c-text-muted);
+  }
+
+  .head-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s-4);
+  }
+
+  .head-row .prepare {
+    margin-left: auto;
+    text-decoration: none;
+  }
+
+  .version {
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+    color: var(--c-text-muted);
+  }
+
+  .version select {
+    min-height: 2.25rem;
+    padding: 0 var(--s-3);
+    border: 1px solid var(--c-line-strong);
+    border-radius: var(--r-2);
+    background: var(--c-surface-raised);
+    color: var(--c-text);
+    font: inherit;
   }
 
   .problem,

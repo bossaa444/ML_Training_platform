@@ -7,6 +7,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from mltp.datasets.ingest import IngestParams, run_ingest
+from mltp.datasets.prepare_job import ApplyParams, run_apply
 from mltp.datasets.profile_job import ProfileParams, run_profile
 from mltp.jobs.context import JobContext, JobFailure
 
@@ -41,4 +42,5 @@ REGISTRY: dict[str, JobType] = {
     "sleep": JobType("sleep", SleepParams, run_sleep),
     "ingest_csv": JobType("ingest_csv", IngestParams, run_ingest),
     "profile_dataset": JobType("profile_dataset", ProfileParams, run_profile),
+    "apply_recipe": JobType("apply_recipe", ApplyParams, run_apply),
 }

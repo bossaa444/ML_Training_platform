@@ -47,6 +47,9 @@ select = ["E", "F", "I", "B", "UP", "S", "SIM"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S608"]  # S608: tests build SQL only from their own temp paths
+# The recipe compiler builds SQL from quoted column names and fixed keywords; every value goes
+# in as a bound parameter, and tests/unit/test_recipe.py and test_formula.py try to break that.
+"src/mltp/datasets/recipe.py" = ["S608"]
 
 [tool.mypy]
 python_version = "3.11"

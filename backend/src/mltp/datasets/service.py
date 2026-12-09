@@ -64,6 +64,8 @@ def _public_version(row: Any) -> Record:
         "size_bytes": row["size_bytes"],
         "types_inferred": row["types_inferred"],
         "warnings": row["warnings"] or [],
+        "source_version": row["source_version"],
+        "recipe": row["recipe"],
         "error_code": error_code,
         "error_detail": error_detail,
         "created_at": _aware(row["created_at"]),
@@ -113,6 +115,59 @@ class DatasetService:
                 ).inserted_primary_key
             )
         return dataset_id, version_id
+
+    def create_derived(
+        self, dataset_id: int, source: Record, recipe: dict[str, Any]
+    ) -> tuple[int, int]:
+        """A new version made from ``source`` by ``recipe``. Returns (version_id, number).
+
+        The source version is never touched; the new one starts as ``processing``.
+        """
+        with self.engine.begin() as conn:
+            latest = conn.execute(
+                select(func.max(dataset_versions.c.version)).where(
+                    dataset_versions.c.dataset_id == dataset_id
+                )
+            ).scalar_one()
+            number = int(latest or 0) + 1
+            version_id = _new_id(
+                conn.execute(
+                    insert(dataset_versions).values(
+                        dataset_id=dataset_id,
+                        version=number,
+                        status=PROCESSING,
+                        original_filename=source["original_filename"],
+                        source_bytes=source["size_bytes"] or source["source_bytes"],
+                        encoding_choice="auto",
+                        warnings=[],
+                        source_version=source["version"],
+                        recipe=recipe,
+                        created_at=self._now(),
+                    )
+                ).inserted_primary_key
+            )
+        return version_id, number
+
+    def list_recipes(self, limit: int = 100) -> list[Record]:
+        """Recipes that produced a version, newest first, for reusing on another dataset."""
+        stmt = (
+            select(
+                datasets.c.id.label("dataset_id"),
+                datasets.c.name.label("dataset_name"),
+                dataset_versions.c.version,
+                dataset_versions.c.recipe,
+                dataset_versions.c.created_at,
+            )
+            .select_from(
+                dataset_versions.join(datasets, datasets.c.id == dataset_versions.c.dataset_id)
+            )
+            .where(dataset_versions.c.recipe.is_not(None))
+            .order_by(dataset_versions.c.id.desc())
+            .limit(limit)
+        )
+        with self.engine.connect() as conn:
+            rows = conn.execute(stmt).mappings().all()
+        return [{**r, "created_at": _aware(r["created_at"])} for r in rows]
 
     def attach_job(self, version_id: int, job_id: int) -> None:
         with self.engine.begin() as conn:

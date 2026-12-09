@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import type { FilterOp } from '#lib/api/datasets.js';
+  import type { FilterOp, RowFilter } from '#lib/api/datasets.js';
 
   export interface DraftFilter {
     id: number;
@@ -24,7 +24,7 @@
   export const needsValue = (op: FilterOp) => op !== 'is_null' && op !== 'not_null';
 
   /** The filters that are complete enough to send. A half-typed filter waits. */
-  export function ready(drafts: DraftFilter[]) {
+  export function ready(drafts: DraftFilter[]): RowFilter[] {
     return drafts
       .filter((d) => d.column !== '' && (!needsValue(d.op) || d.value !== ''))
       .map((d) =>
@@ -45,7 +45,10 @@
 
   function add() {
     if (filters.length >= MAX_FILTERS) return;
-    filters.push({ id: nextId++, column: columns[0] ?? '', op: 'eq', value: '' });
+    // one past the largest id in this list, so ids never repeat even for copied conditions
+    const id = Math.max(0, nextId, ...filters.map((f) => f.id + 1));
+    nextId = id + 1;
+    filters.push({ id, column: columns[0] ?? '', op: 'eq', value: '' });
   }
 
   function remove(id: number) {

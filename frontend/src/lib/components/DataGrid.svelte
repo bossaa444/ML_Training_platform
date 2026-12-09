@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Column } from '#lib/api/datasets.js';
   import Icon from '#lib/components/Icon.svelte';
-  import { cellText, kindOfType } from '#lib/explore/columns.js';
+  import { cellDisplay, cellText, kindOfType } from '#lib/explore/columns.js';
   import type { RowStore } from '#lib/explore/rows.svelte.js';
   import { ROW_HEIGHT, visibleWindow } from '#lib/explore/virtual.js';
   import { t } from '#lib/i18n/index.svelte.js';
@@ -128,7 +128,9 @@
                   {:else if row[c] === null || row[c] === undefined}
                     <span class="null">{t('explore.null')}</span>
                   {:else}
-                    <span class="text" title={cellText(row[c])}>{cellText(row[c])}</span>
+                    <span class="text" title={cellText(row[c])}>
+                      {cellDisplay(row[c], column.type)}
+                    </span>
                   {/if}
                 </div>
               {/each}

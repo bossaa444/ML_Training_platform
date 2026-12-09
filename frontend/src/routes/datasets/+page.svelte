@@ -236,7 +236,8 @@
                 </a>
                 {#if version}
                   <p class="sub" title={version.original_filename}>
-                    {version.original_filename} · {t('datasets.uploadedAt', {
+                    {version.version > 1 ? `v${version.version} · ` : ''}{version.original_filename}
+                    · {t('datasets.uploadedAt', {
                       when: when(version.created_at)
                     })}
                   </p>

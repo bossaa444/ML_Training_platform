@@ -8,8 +8,19 @@ from pydantic import TypeAdapter, ValidationError
 
 from mltp.core.errors import ApiError
 from mltp.datasets.encoding import CHOICES
+from mltp.datasets.prepare import Preview, preview_recipe, validate_recipe
 from mltp.datasets.query import MAX_PAGE, Filter, QueryError, fetch_page
-from mltp.datasets.schemas import DatasetDetail, DatasetList, ProfileOut, RowsOut, UploadOut
+from mltp.datasets.schemas import (
+    DatasetDetail,
+    DatasetList,
+    PreviewIn,
+    ProfileOut,
+    RecipeOut,
+    RowsOut,
+    SavedOut,
+    SaveIn,
+    UploadOut,
+)
 from mltp.datasets.service import DatasetService
 from mltp.datasets.tables import READY
 from mltp.datasets.upload import (
@@ -106,6 +117,12 @@ def list_datasets(
     return DatasetList.model_validate({"items": items, "total": total})
 
 
+@router.get("/recipes", response_model=list[RecipeOut])
+def list_recipes(datasets: Datasets, limit: Annotated[int, Query(ge=1, le=200)] = 100) -> Any:
+    """Recipes that made a version, so one can be copied onto another dataset."""
+    return datasets.list_recipes(limit)
+
+
 def _ready_version(datasets: DatasetService, dataset_id: int, version: int) -> dict[str, Any]:
     record = datasets.find_version(dataset_id, version)
     if record is None:
@@ -174,6 +191,51 @@ def run_profile_again(dataset_id: int, version: int, datasets: Datasets, jobs: J
     datasets.attach_profile_job(record["id"], job_id)
     state = datasets.get_profile(dataset_id, version)
     return ProfileOut.model_validate(state)
+
+
+@router.post("/{dataset_id}/versions/{version}/prepare/preview", response_model=Preview)
+def preview_prepare(
+    dataset_id: int, version: int, body: PreviewIn, datasets: Datasets, settings: Config
+) -> Preview:
+    """The first rows after the first ``upto`` steps, and the first step that does not work."""
+    record = _ready_version(datasets, dataset_id, version)
+    return preview_recipe(
+        Path(record["parquet_path"]),
+        record["columns"],
+        body.recipe,
+        upto=body.upto,
+        memory_limit=settings.duckdb_memory_limit,
+        threads=settings.duckdb_threads,
+        tmp_dir=settings.tmp_dir,
+    )
+
+
+@router.post("/{dataset_id}/versions/{version}/prepare", response_model=SavedOut, status_code=202)
+def save_prepare(
+    dataset_id: int, version: int, body: SaveIn, datasets: Datasets, jobs: Jobs, settings: Config
+) -> SavedOut:
+    """Apply the recipe in the background and keep the result as a new version. The version it
+    starts from is not changed."""
+    record = _ready_version(datasets, dataset_id, version)
+    problem = validate_recipe(
+        Path(record["parquet_path"]), record["columns"], body.recipe, settings.tmp_dir
+    )
+    if problem is not None:
+        raise ApiError(
+            422,
+            "recipe.invalid",
+            {"step": problem.step, "reason": problem.reason, "detail": problem.detail},
+        )
+    version_id, number = datasets.create_derived(
+        dataset_id, record, body.recipe.model_dump(mode="json")
+    )
+    try:
+        job_id = jobs.enqueue("apply_recipe", {"version_id": version_id})
+    except Exception:
+        datasets.mark_failed(version_id, "dataset.ingest_failed", "could not queue the job")
+        raise
+    datasets.attach_job(version_id, job_id)
+    return SavedOut(dataset_id=dataset_id, version_id=version_id, version=number, job_id=job_id)
 
 
 @router.get("/{dataset_id}", response_model=DatasetDetail)

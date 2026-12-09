@@ -27,6 +27,9 @@ export interface Version {
   size_bytes: number | null;
   types_inferred: boolean | null;
   warnings: string[];
+  /** The version this one was made from, if it came from a recipe. */
+  source_version: number | null;
+  recipe: { steps: unknown[] } | null;
   error_code: string | null;
   error_detail: string | null;
   created_at: string;

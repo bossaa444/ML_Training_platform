@@ -3,6 +3,8 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from mltp.datasets.recipe import Recipe
+
 
 class JobBrief(BaseModel):
     id: int
@@ -29,6 +31,8 @@ class VersionOut(BaseModel):
     size_bytes: int | None
     types_inferred: bool | None
     warnings: list[str]
+    source_version: int | None
+    recipe: dict[str, Any] | None
     error_code: str | None
     error_detail: str | None
     created_at: datetime
@@ -69,6 +73,30 @@ class ProfileOut(BaseModel):
     error_code: str | None
     job_id: int | None
     profile: dict[str, Any] | None
+
+
+class PreviewIn(BaseModel):
+    recipe: Recipe
+    upto: int | None = None  # how many steps to apply; all if omitted
+
+
+class SaveIn(BaseModel):
+    recipe: Recipe
+
+
+class SavedOut(BaseModel):
+    dataset_id: int
+    version_id: int
+    version: int
+    job_id: int
+
+
+class RecipeOut(BaseModel):
+    dataset_id: int
+    dataset_name: str
+    version: int
+    recipe: dict[str, Any]
+    created_at: datetime
 
 
 class UploadOut(BaseModel):

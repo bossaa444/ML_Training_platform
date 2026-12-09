@@ -58,6 +58,37 @@ def _copy(
     sample_size: int,
     poll_seconds: float,
 ) -> None:
+    options = f"sample_size={sample_size}" + (", all_varchar=true" if all_varchar else "")
+    copy_to_parquet(
+        f"SELECT * FROM read_csv({_literal(csv)}, {options})",  # noqa: S608
+        [],
+        part,
+        memory_limit=memory_limit,
+        threads=threads,
+        tmp_dir=tmp_dir,
+        should_stop=should_stop,
+        on_progress=on_progress,
+        poll_seconds=poll_seconds,
+    )
+
+
+def copy_to_parquet(
+    select_sql: str,
+    params: list[str],
+    part: Path,
+    *,
+    memory_limit: str,
+    threads: int | None,
+    tmp_dir: Path,
+    should_stop: Callable[[], bool],
+    on_progress: Callable[[float], None] | None,
+    poll_seconds: float = 0.25,
+) -> None:
+    """Run ``select_sql`` and write its rows to ``part`` as Parquet (zstd), in bounded memory.
+
+    ``should_stop`` is polled while it runs; if it turns true the query is interrupted and
+    ``Cancelled`` is raised. ``on_progress`` receives a fraction from 0 to 1.
+    """
     config: dict[str, Any] = {
         "memory_limit": memory_limit,
         "temp_directory": str(tmp_dir),
@@ -87,13 +118,9 @@ def _copy(
 
     watcher = threading.Thread(target=watch, daemon=True)
     watcher.start()
-    options = f"sample_size={sample_size}" + (", all_varchar=true" if all_varchar else "")
-    sql = (
-        f"COPY (SELECT * FROM read_csv({_literal(csv)}, {options})) "  # noqa: S608
-        f"TO {_literal(part)} (FORMAT parquet, COMPRESSION zstd)"
-    )
+    sql = f"COPY ({select_sql}) TO {_literal(part)} (FORMAT parquet, COMPRESSION zstd)"  # noqa: S608
     try:
-        con.execute(sql)
+        con.execute(sql, params)
     except duckdb.InterruptException:
         if stopped.is_set():
             raise Cancelled from None
@@ -130,7 +157,8 @@ def _count_lines(path: Path) -> int:
     return count + (0 if last == b"\n" else 1)
 
 
-def _describe(parquet: Path) -> tuple[int, list[dict[str, str]]]:
+def describe_parquet(parquet: Path) -> tuple[int, list[dict[str, str]]]:
+    """Row count and column names and types of a Parquet file."""
     con = duckdb.connect(":memory:")
     try:
         source = f"read_parquet({_literal(parquet)})"
@@ -190,7 +218,7 @@ def convert_csv_to_parquet(
             last_error = error
             continue
         part.replace(out)
-        rows, columns = _describe(out)
+        rows, columns = describe_parquet(out)
         if rows == 0:
             out.unlink(missing_ok=True)
             raise CsvInvalid("dataset.no_rows", "the file has a header but no data rows")

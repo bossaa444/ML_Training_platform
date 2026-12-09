@@ -41,6 +41,8 @@ function version(overrides: Partial<Version> = {}): Version {
     size_bytes: 2048,
     types_inferred: true,
     warnings: [],
+    source_version: null,
+    recipe: null,
     error_code: null,
     error_detail: null,
     created_at: '2026-12-09T10:00:00Z',
