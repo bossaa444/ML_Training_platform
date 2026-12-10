@@ -170,6 +170,21 @@ def test_a_secret_is_sealed_and_only_the_same_key_opens_it() -> None:
     assert bad.value.code == "connector.secret_key_invalid"
 
 
+def test_an_empty_secret_key_setting_falls_back_to_the_key_file(tmp_path: Path) -> None:
+    # docker compose passes MLTP_SECRET_KEY="" when the variable is unset
+    from pydantic import SecretStr
+
+    from mltp.connectors.crypto import load_box
+    from mltp.settings import Settings
+
+    settings = Settings(data_dir=tmp_path, secret_key=SecretStr(""))
+
+    token = load_box(settings).seal({"password": "abcdef"})
+
+    assert (tmp_path / "secret.key").is_file()
+    assert load_box(settings).open(token) == {"password": "abcdef"}
+
+
 def test_every_secret_value_is_blanked_out_of_a_message() -> None:
     secret = {"password": "s3cret-pass", "headers": {"Authorization": "Bearer TOKEN-ABC"}, "n": 5}
 

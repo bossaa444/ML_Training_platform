@@ -22,7 +22,7 @@ docker compose -f deploy/docker-compose.yml up --build -d
 
 มี 2 บริการ: `app` (เว็บและ API) กับ `worker` (งานเบื้องหลัง: นำเข้า เทรน ทำนาย) ใช้โฟลเดอร์ `data/` ร่วมกัน ต้องมี worker เพียงตัวเดียว
 
-> ไฟล์ Docker ยังไม่เคยถูกสร้างและรันจริง (บนเครื่องผู้พัฒนามี Docker CLI แต่ Docker Desktop ไม่ได้เปิด) ทดสอบแล้วเฉพาะการรัน API และ worker ตรงๆ ควรลอง `docker compose build` และเปิดหน้าเว็บก่อนใช้งานจริง
+> ทดสอบ `docker compose build` และรัน app กับ worker จริงแล้วบน Docker Desktop (Windows): health ผ่าน, ไม่ล็อกอินได้ 401, สร้างผู้ดูแล, อัปโหลด CSV แล้ว worker นำเข้าจนพร้อมใช้ ยังไม่ได้ทดสอบไฟล์ `docker-compose.gpu.yml` (ไม่มี GPU ให้ทดสอบ)
 
 ### ใช้หลัง HTTPS
 

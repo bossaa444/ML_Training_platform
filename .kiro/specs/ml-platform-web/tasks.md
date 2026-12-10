@@ -166,7 +166,7 @@
   - Demo: login แล้วเห็นชื่อตัวเองใน run และเห็นสถานะเครื่องในหน้า System
   - _Requirements: 8.1, 8.2, 8.3, 8.4, 8.5, 8.6_
 
-- [~] 13. พร้อมใช้งานจริง + ขัด UI (ทำแล้ว: ลบ dataset/experiment/run พร้อมไฟล์, backup SQLite, log JSON, README ใหม่, ทดสอบโหลด 5 ล้านแถว 5 ผู้ใช้ ผ่านโดยไม่มี error (หน้าตาราง median 0.39 วินาที p95 0.89, RAM รวมสูงสุด 3.1 GB ขณะเทรนและเปิดตารางพร้อมกัน); ยังไม่ได้ทำ: ทดสอบ docker compose จริง (Docker Desktop ไม่ได้เปิด), `/impeccable critique` และ `audit` แบบเต็ม (รันได้แค่ `detect` ได้ `[]` กับดูภาพหน้าจอเอง), ธีมมืดและ en/zh ด้วยตา, ทดสอบ 10 ล้านแถว)
+- [~] 13. พร้อมใช้งานจริง + ขัด UI (ทำแล้ว: ลบ dataset/experiment/run พร้อมไฟล์, backup SQLite, log JSON, README ใหม่, ทดสอบโหลด 5 ล้านแถว 5 ผู้ใช้ ผ่านโดยไม่มี error (หน้าตาราง median 0.39 วินาที p95 0.89, RAM รวมสูงสุด 3.1 GB ขณะเทรนและเปิดตารางพร้อมกัน); ยังไม่ได้ทำ: ทดสอบ `docker-compose.gpu.yml` (ทดสอบ docker compose ปกติแล้ว: build, รัน app+worker, login, อัปโหลด CSV ผ่าน; เจอและแก้บั๊ก `MLTP_SECRET_KEY` ว่าง), `/impeccable critique` และ `audit` แบบเต็ม (รันได้แค่ `detect` ได้ `[]` กับดูภาพหน้าจอเอง), ธีมมืดและ en/zh ด้วยตา, ทดสอบ 10 ล้านแถว)
   - ลบ dataset/โมเดลเก่า, แสดงการใช้ดิสก์, backup SQLite, log แบบมีโครงสร้าง, error ที่อ่านเข้าใจได้ทั้ง 3 ภาษา
   - `/impeccable critique`, `audit`, `polish` หน้าหลัก
   - ทดสอบโหลด 5-10 ล้านแถวกับผู้ใช้ 5 คน

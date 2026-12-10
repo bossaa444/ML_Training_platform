@@ -44,8 +44,10 @@ class SecretBox:
 
 def load_box(settings: Settings) -> SecretBox:
     """The box for the key in ``MLTP_SECRET_KEY``, or in ``data/secret.key``, made on first use."""
-    if settings.secret_key is not None:
-        return SecretBox(settings.secret_key.get_secret_value().encode())
+    # compose passes MLTP_SECRET_KEY="" when it is unset, which must mean "no key given"
+    configured = settings.secret_key.get_secret_value().strip() if settings.secret_key else ""
+    if configured:
+        return SecretBox(configured.encode())
     path = settings.data_dir / "secret.key"
     if not path.is_file():
         path.parent.mkdir(parents=True, exist_ok=True)
