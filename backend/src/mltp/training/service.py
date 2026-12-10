@@ -9,7 +9,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import Engine, func, insert, select, update
+from sqlalchemy import Engine, case, func, insert, select, update
 
 from mltp.jobs.tables import jobs
 from mltp.training.tables import (
@@ -24,6 +24,23 @@ from mltp.training.tables import (
 
 Record = dict[str, Any]
 ERROR_DETAIL_LIMIT = 2000
+# The metrics a list of runs can be sorted by. A fixed list, so a request cannot choose a JSON path.
+SORTABLE_METRICS = frozenset(
+    {
+        "accuracy",
+        "balanced_accuracy",
+        "precision_macro",
+        "recall_macro",
+        "f1_macro",
+        "f1_weighted",
+        "roc_auc",
+        "log_loss",
+        "r2",
+        "rmse",
+        "mae",
+        "median_abs_error",
+    }
+)
 
 
 def _utcnow() -> datetime:
@@ -69,6 +86,7 @@ def _public_run(row: Any, with_report: bool) -> Record:
         "test_size": row["test_size"],
         "seed": row["seed"],
         "use_gpu": row["use_gpu"],
+        "created_by": row["created_by"],
         "metrics": row["metrics"],
         "data_info": row["data_info"],
         "model_info": row["model_info"],
@@ -246,16 +264,54 @@ class TrainingService:
         return _public_run(row, True) if row else None
 
     def list_runs(
-        self, experiment_id: int | None = None, limit: int = 50, offset: int = 0
+        self,
+        experiment_id: int | None = None,
+        limit: int = 50,
+        offset: int = 0,
+        *,
+        status: str | None = None,
+        model_id: str | None = None,
+        sort: str = "created",
+        descending: bool = True,
     ) -> tuple[list[Record], int]:
-        base = self._runs_query(False)
-        count = select(func.count()).select_from(runs)
+        """Runs, filtered by experiment, status or model and sorted by time or by a metric.
+
+        ``sort`` is ``created``, ``model`` or the name of a metric (see ``SORTABLE_METRICS``);
+        runs without that metric come last whichever way the sort goes.
+        """
+        conditions = []
         if experiment_id is not None:
-            base = base.where(runs.c.experiment_id == experiment_id)
-            count = count.where(runs.c.experiment_id == experiment_id)
+            conditions.append(runs.c.experiment_id == experiment_id)
+        if status is not None:
+            # the same rule as `_public_run`: a run whose job died is shown as that job's state
+            shown = case(
+                (
+                    runs.c.status.in_((QUEUED, RUNNING)) & jobs.c.status.in_((FAILED, CANCELLED)),
+                    jobs.c.status,
+                ),
+                else_=runs.c.status,
+            )
+            conditions.append(shown == status)
+        if model_id is not None:
+            conditions.append(runs.c.model_id == model_id)
+        base = self._runs_query(False).where(*conditions)
+        count = (
+            select(func.count())
+            .select_from(runs.outerjoin(jobs, jobs.c.id == runs.c.job_id))
+            .where(*conditions)
+        )
+
+        if sort in SORTABLE_METRICS:
+            value = runs.c.metrics[sort].as_float()
+            ordered = [value.is_(None), value.desc() if descending else value.asc()]
+        elif sort == "model":
+            ordered = [runs.c.model_id.desc() if descending else runs.c.model_id.asc()]
+        else:
+            ordered = []
+        ordered.append(runs.c.id.desc() if descending else runs.c.id.asc())
         with self.engine.connect() as conn:
             total = conn.execute(count).scalar_one()
-            rows = conn.execute(base.order_by(runs.c.id.desc()).limit(limit).offset(offset))
+            rows = conn.execute(base.order_by(*ordered).limit(limit).offset(offset))
             items = [_public_run(r, False) for r in rows.mappings().all()]
         return items, int(total)
 

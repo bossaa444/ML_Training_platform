@@ -1,5 +1,6 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
+  import { auth, logOut } from '#lib/auth.svelte.js';
   import { LOCALES, LOCALE_NAMES, i18n, setLocale, t } from '#lib/i18n/index.svelte.js';
   import { isLocale } from '#lib/i18n/translate.js';
   import { jobs } from '#lib/jobs.svelte.js';
@@ -22,6 +23,14 @@
   </a>
 
   <div class="tools">
+    {#if auth.phase === 'in' && auth.user}
+      <span class="who" title={t('auth.signedInAs', { name: auth.user.username })}>
+        {auth.user.username}
+      </span>
+      <button type="button" class="theme" onclick={() => logOut()}>
+        {t('auth.logout')}
+      </button>
+    {/if}
     <label class="lang">
       <span class="sr-only">{t('topbar.language')}</span>
       <select value={i18n.locale} onchange={onLocaleChange}>
@@ -80,6 +89,14 @@
     display: flex;
     align-items: center;
     gap: var(--s-3);
+  }
+
+  .who {
+    max-width: 12rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--c-text-muted);
   }
 
   select,

@@ -6,6 +6,7 @@ from typing import Annotated, Any, cast
 import duckdb
 from fastapi import APIRouter, Depends, Query, Request
 
+from mltp.auth.deps import CurrentUser
 from mltp.core.errors import ApiError
 from mltp.datasets.profile import kind_of
 from mltp.datasets.query import connect, literal, quote
@@ -38,7 +39,7 @@ from mltp.training.schemas import (
     SuggestOut,
     SystemOut,
 )
-from mltp.training.service import TrainingService
+from mltp.training.service import SORTABLE_METRICS, TrainingService
 
 router = APIRouter(prefix="/api", tags=["training"])
 
@@ -149,7 +150,12 @@ def suggest_task(body: SuggestIn, datasets: Datasets, settings: Config) -> Sugge
 
 @router.post("/runs", response_model=RunCreated, status_code=202)
 def create_run(
-    body: RunIn, training: Training, datasets: Datasets, jobs: Jobs, settings: Config
+    body: RunIn,
+    training: Training,
+    datasets: Datasets,
+    jobs: Jobs,
+    settings: Config,
+    who: CurrentUser,
 ) -> RunCreated:
     """Queue the training of one model. Runs on the same dataset and target form one experiment."""
     version = _ready_version(datasets, body.dataset_id, body.version)
@@ -180,7 +186,7 @@ def create_run(
     defaults = load_run_defaults(settings.models_config)
     dataset = datasets.get_dataset(body.dataset_id)
     name = f"{dataset['name'] if dataset else body.dataset_id} · {body.target}"
-    experiment_id = training.experiment_for(body.dataset_id, body.target, name)
+    experiment_id = training.experiment_for(body.dataset_id, body.target, name, created_by=who)
     run_id = training.create_run(
         experiment_id=experiment_id,
         dataset_version=version["version"],
@@ -193,9 +199,10 @@ def create_run(
         test_size=body.test_size if body.test_size is not None else defaults["test_size"],
         seed=body.seed if body.seed is not None else defaults["seed"],
         use_gpu=body.use_gpu,
+        created_by=who,
     )
     try:
-        job_id = jobs.enqueue("train_model", {"run_id": run_id})
+        job_id = jobs.enqueue("train_model", {"run_id": run_id}, created_by=who)
     except Exception:
         training.mark_failed(run_id, "training.failed", {}, "could not queue the job")
         raise
@@ -215,8 +222,18 @@ def list_runs(
     experiment_id: int | None = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
+    status: Annotated[
+        str | None, Query(pattern="^(queued|running|succeeded|failed|cancelled)$")
+    ] = None,
+    model: Annotated[str | None, Query(max_length=64)] = None,
+    sort: Annotated[str, Query(max_length=32)] = "created",
+    desc: bool = True,
 ) -> RunList:
-    items, total = training.list_runs(experiment_id, limit, offset)
+    if sort not in SORTABLE_METRICS | {"created", "model"}:
+        raise ApiError(422, "training.invalid_sort", {"sort": sort})
+    items, total = training.list_runs(
+        experiment_id, limit, offset, status=status, model_id=model, sort=sort, descending=desc
+    )
     return RunList.model_validate({"items": items, "total": total})
 
 

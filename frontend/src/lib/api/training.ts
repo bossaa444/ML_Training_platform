@@ -84,6 +84,7 @@ export interface Run {
   test_size: number;
   seed: number;
   use_gpu: boolean;
+  created_by?: string | null;
   metrics: Record<string, number> | null;
   data_info: DataInfo | null;
   model_info: ModelDetails | null;
@@ -196,12 +197,29 @@ export const createRun = (body: RunRequest) => request<RunCreated>('/api/runs', 
 
 export const getRun = (id: number) => request<RunDetail>(`/api/runs/${id}`);
 
-export const listRuns = (experimentId?: number, limit = 50) =>
-  request<{ items: Run[]; total: number }>(
-    `/api/runs?limit=${limit}${experimentId ? `&experiment_id=${experimentId}` : ''}`
-  );
+export interface RunQuery {
+  status?: RunStatus;
+  model?: string;
+  /** `created`, `model` or the name of a metric, such as `accuracy` */
+  sort?: string;
+  desc?: boolean;
+}
+
+export function listRuns(experimentId?: number, limit = 50, query: RunQuery = {}) {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (experimentId) params.set('experiment_id', String(experimentId));
+  if (query.status) params.set('status', query.status);
+  if (query.model) params.set('model', query.model);
+  if (query.sort) params.set('sort', query.sort);
+  if (query.desc !== undefined) params.set('desc', String(query.desc));
+  return request<{ items: Run[]; total: number }>(`/api/runs?${params}`);
+}
 
 export const listExperiments = (limit = 50) =>
   request<{ items: Experiment[]; total: number }>(`/api/experiments?limit=${limit}`);
 
 export const getExperiment = (id: number) => request<Experiment>(`/api/experiments/${id}`);
+
+export const deleteRun = (id: number) => request<void>(`/api/runs/${id}`, { method: 'DELETE' });
+export const deleteExperiment = (id: number) =>
+  request<void>(`/api/experiments/${id}`, { method: 'DELETE' });

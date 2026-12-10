@@ -6,6 +6,7 @@ from typing import Annotated, Any, cast
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import TypeAdapter, ValidationError
 
+from mltp.auth.deps import CurrentUser
 from mltp.core.errors import ApiError
 from mltp.datasets.encoding import CHOICES
 from mltp.datasets.prepare import Preview, preview_recipe, validate_recipe
@@ -56,6 +57,7 @@ async def upload_csv(
     datasets: Datasets,
     jobs: Jobs,
     settings: Config,
+    who: CurrentUser,
     filename: Annotated[str, Query(min_length=1, max_length=255)],
     encoding: Annotated[str, Query()] = "auto",
 ) -> UploadOut:
@@ -96,9 +98,10 @@ async def upload_csv(
         source_bytes=received,
         raw_path=str(raw),
         encoding_choice=encoding,
+        created_by=who,
     )
     try:
-        job_id = jobs.enqueue("ingest_csv", {"version_id": version_id})
+        job_id = jobs.enqueue("ingest_csv", {"version_id": version_id}, created_by=who)
     except Exception:
         datasets.mark_failed(version_id, "dataset.ingest_failed", "could not queue the import")
         raw.unlink(missing_ok=True)
@@ -181,13 +184,15 @@ def get_profile(dataset_id: int, version: int, datasets: Datasets) -> ProfileOut
 
 
 @router.post("/{dataset_id}/versions/{version}/profile", response_model=ProfileOut, status_code=202)
-def run_profile_again(dataset_id: int, version: int, datasets: Datasets, jobs: Jobs) -> ProfileOut:
+def run_profile_again(
+    dataset_id: int, version: int, datasets: Datasets, jobs: Jobs, who: CurrentUser
+) -> ProfileOut:
     """Start the profile again, for a version whose profile failed or was never queued."""
     record = _ready_version(datasets, dataset_id, version)
     state = datasets.get_profile(dataset_id, version)
     if state is not None and state["status"] in ("processing", "ready"):
         return ProfileOut.model_validate(state)
-    job_id = jobs.enqueue("profile_dataset", {"version_id": record["id"]})
+    job_id = jobs.enqueue("profile_dataset", {"version_id": record["id"]}, created_by=who)
     datasets.attach_profile_job(record["id"], job_id)
     state = datasets.get_profile(dataset_id, version)
     return ProfileOut.model_validate(state)
@@ -212,7 +217,13 @@ def preview_prepare(
 
 @router.post("/{dataset_id}/versions/{version}/prepare", response_model=SavedOut, status_code=202)
 def save_prepare(
-    dataset_id: int, version: int, body: SaveIn, datasets: Datasets, jobs: Jobs, settings: Config
+    dataset_id: int,
+    version: int,
+    body: SaveIn,
+    datasets: Datasets,
+    jobs: Jobs,
+    settings: Config,
+    who: CurrentUser,
 ) -> SavedOut:
     """Apply the recipe in the background and keep the result as a new version. The version it
     starts from is not changed."""
@@ -230,7 +241,7 @@ def save_prepare(
         dataset_id, record, body.recipe.model_dump(mode="json")
     )
     try:
-        job_id = jobs.enqueue("apply_recipe", {"version_id": version_id})
+        job_id = jobs.enqueue("apply_recipe", {"version_id": version_id}, created_by=who)
     except Exception:
         datasets.mark_failed(version_id, "dataset.ingest_failed", "could not queue the job")
         raise

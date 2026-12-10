@@ -49,6 +49,7 @@ class RunOut(BaseModel):
     test_size: float
     seed: int
     use_gpu: bool
+    created_by: str | None = None
     metrics: dict[str, Any] | None
     data_info: dict[str, Any] | None
     model_info: dict[str, Any] | None

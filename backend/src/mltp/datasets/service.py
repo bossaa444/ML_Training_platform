@@ -148,6 +148,52 @@ class DatasetService:
             )
         return version_id, number
 
+    def create_import(
+        self,
+        *,
+        dataset_id: int | None,
+        name: str,
+        label: str,
+        created_by: str | None = None,
+    ) -> tuple[int, int, int]:
+        """A version for data that arrives by a connector rather than an upload.
+
+        With no ``dataset_id`` a new dataset is made (version 1); with one, the next version of
+        that dataset, which is how a refresh keeps the older versions. Returns
+        ``(dataset_id, version_id, number)``; the version starts as ``processing``.
+        """
+        now = self._now()
+        with self.engine.begin() as conn:
+            if dataset_id is None:
+                dataset_id = _new_id(
+                    conn.execute(
+                        insert(datasets).values(
+                            name=name[:255], created_by=created_by, created_at=now
+                        )
+                    ).inserted_primary_key
+                )
+            latest = conn.execute(
+                select(func.max(dataset_versions.c.version)).where(
+                    dataset_versions.c.dataset_id == dataset_id
+                )
+            ).scalar_one()
+            number = int(latest or 0) + 1
+            version_id = _new_id(
+                conn.execute(
+                    insert(dataset_versions).values(
+                        dataset_id=dataset_id,
+                        version=number,
+                        status=PROCESSING,
+                        original_filename=label[:255],
+                        source_bytes=0,
+                        encoding_choice="auto",
+                        warnings=[],
+                        created_at=now,
+                    )
+                ).inserted_primary_key
+            )
+        return dataset_id, version_id, number
+
     def list_recipes(self, limit: int = 100) -> list[Record]:
         """Recipes that produced a version, newest first, for reusing on another dataset."""
         stmt = (

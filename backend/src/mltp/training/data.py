@@ -87,7 +87,7 @@ def sample_fraction(rows: int, width: int, budget: int) -> float | None:
     return None if keep >= rows else keep / rows
 
 
-def _select(name: str, role: str) -> str:
+def select_column(name: str, role: str) -> str:
     col = quote(name)
     if role == "numeric":
         # NaN and infinity are not numbers a model can learn from: treat them as missing
@@ -152,7 +152,7 @@ def load_training_frame(spec: TrainSpec) -> Loaded:
             ).fetchone()
             distinct = dict(zip(text, (int(c) for c in counts or ()), strict=False))
         fraction = sample_fraction(rows, feature_width(roles, distinct), spec.memory_budget_bytes)
-        selected = ", ".join(_select(n, r) for n, r in roles.items())
+        selected = ", ".join(select_column(n, r) for n, r in roles.items())
         base = (
             f"SELECT file_row_number AS {ROW_ID}, {label_sql} AS {LABEL}, {selected} "  # noqa: S608
             f"FROM {source} WHERE {keep}"

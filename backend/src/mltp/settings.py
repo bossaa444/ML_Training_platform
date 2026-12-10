@@ -4,7 +4,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -19,6 +19,9 @@ class Settings(BaseSettings):
         description="Built SvelteKit app. Served only if the directory exists.",
     )
     log_level: str = "INFO"
+    log_format: Literal["text", "json"] = Field(
+        default="text", description="`json` writes one JSON object per line, for log collectors."
+    )
 
     max_concurrent_jobs: int = Field(default=1, ge=1, le=32, description="Jobs running at once.")
     worker_poll_seconds: float = Field(default=1.0, gt=0, description="Idle wait between polls.")
@@ -37,6 +40,35 @@ class Settings(BaseSettings):
     gpu: Literal["auto", "off"] = Field(
         default="auto", description="`auto` uses an NVIDIA GPU when found; `off` never does."
     )
+    secret_key: SecretStr | None = Field(
+        default=None,
+        description="Fernet key that protects connector passwords and tokens. If unset, one is "
+        "created in data/secret.key on first use.",
+    )
+    files_dirs: list[Path] | None = Field(
+        default=None,
+        description="Folders on this server that file connectors may read. Default: data/files.",
+    )
+    connector_chunk_rows: int = Field(
+        default=50_000, ge=100, description="Rows a connector holds in RAM while it fetches."
+    )
+    connector_timeout_seconds: float = Field(default=30.0, gt=0, description="Per request.")
+    auth_enabled: bool = Field(
+        default=True,
+        description="Require a login for the API. Turn off only if nobody else can reach it.",
+    )
+    session_hours: int = Field(default=12, ge=1, le=24 * 30, description="How long a login lasts.")
+    cookie_secure: Literal["auto", "always", "never"] = Field(
+        default="auto", description="`auto` marks the cookie Secure when the request used HTTPS."
+    )
+    login_max_failures: int = Field(default=5, ge=1, le=100, description="Wrong passwords allowed.")
+    login_window_minutes: int = Field(default=15, ge=1, le=1440, description="…within this time.")
+    predict_chunk_rows: int = Field(
+        default=50_000, ge=100, description="Rows a batch prediction holds in RAM at once."
+    )
+    predict_json_max_rows: int = Field(
+        default=1000, ge=1, description="Most rows `POST /api/models/{id}/predict` accepts."
+    )
     config_dir: Path = Field(default=REPO_ROOT / "config", description="Holds models.yaml.")
 
     @property
@@ -46,6 +78,15 @@ class Settings(BaseSettings):
     @property
     def runs_dir(self) -> Path:
         return self.data_dir / "runs"
+
+    @property
+    def files_roots(self) -> list[Path]:
+        """The folders file connectors may read, as absolute paths."""
+        return [p.resolve() for p in (self.files_dirs or [self.data_dir / "files"])]
+
+    @property
+    def predictions_dir(self) -> Path:
+        return self.data_dir / "predictions"
 
     @property
     def db_path(self) -> Path:

@@ -65,6 +65,9 @@ export interface DatasetDetail {
 
 export const getDataset = (id: number) => request<DatasetDetail>(`/api/datasets/${id}`);
 
+export const deleteDataset = (id: number) =>
+  request<void>(`/api/datasets/${id}`, { method: 'DELETE' });
+
 // ---- reading rows ---------------------------------------------------------------------------
 
 export type FilterOp =

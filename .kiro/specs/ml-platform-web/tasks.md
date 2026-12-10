@@ -144,14 +144,14 @@
   - Demo: อัปโหลด เทรน แล้วเห็นผลลัพธ์
   - _Requirements: 5.1, 5.2, 5.7, 9.4_
 
-- [ ] 10. เปรียบเทียบการทดลอง + ใช้งานโมเดล
+- [x] 10. เปรียบเทียบการทดลอง + ใช้งานโมเดล (เสร็จ ยังไม่ commit; backend 12 เทสผ่าน, vitest ผ่าน, ทดสอบจริง 1.5 ล้านแถว: RAM ของ worker ไม่เกิน 278 MB, 16 วินาที; ยังไม่ได้ดูหน้าเว็บด้วยตา: compare, predict)
   - ตาราง run ที่กรอง/เรียงได้, เทียบหลาย run, ดาวน์โหลดโมเดล
   - งาน batch predict และ `POST /api/models/{id}/predict`
   - Tests: ผล predict ตรงกับตอนประเมิน, คอลัมน์ไม่ตรงได้ error ชัดเจน, batch ใหญ่ไม่เกินเพดาน RAM
   - Demo: เทียบ 3 run แล้ว predict ไฟล์ใหม่และดาวน์โหลดผลได้
   - _Requirements: 6.1, 6.4, 6.5, 6.6_
 
-- [ ] 11. Connectors (DB, REST API, server files)
+- [x] 11. Connectors (DB, REST API, server files) (เสร็จ; ข้ามเทส symlink 1 เทสบน Windows; ทดสอบฐานข้อมูลกับ SQLite เท่านั้น ยังไม่ได้ลอง PostgreSQL/MySQL/SQL Server จริง; ยังไม่ได้ลองฟอร์ม connector ในเบราว์เซอร์ขณะสร้างจริง ดูแค่หน้ารายการ)
   - ฐานข้อมูลผ่าน SQLAlchemy (ทดสอบเชื่อมต่อ, SELECT แบบอ่านอย่างเดียว, ดึงเป็นท่อนลง Parquet)
   - REST JSON (แบ่งหน้า, header auth, แปลงให้แบน), ไฟล์บน server จากโฟลเดอร์ allowlist และกัน path traversal
   - เข้ารหัส credential ด้วย key จาก env, ดึงแต่ละครั้งได้ dataset version ใหม่และ refresh ได้
@@ -159,14 +159,14 @@
   - Demo: query ฐานข้อมูลแล้วได้ dataset ที่สำรวจและเทรนต่อได้
   - _Requirements: 7.1, 7.2, 7.3, 7.4, 7.5_
 
-- [ ] 12. Login แบบง่าย + หน้าสถานะระบบ (ข้ามได้ถ้าผู้ใช้เปลี่ยนใจ)
+- [x] 12. Login แบบง่าย + หน้าสถานะระบบ (เสร็จ; ดูหน้า login และหน้า System ด้วยตาแล้ว แต่ยังไม่ได้ทดลอง login ผ่านเบราว์เซอร์จริงตั้งแต่ต้นจนจบ ทดสอบผ่าน API และ vitest; การจำกัดต่อ IP นับ IP ของ proxy เมื่ออยู่หลัง proxy)
   - บัญชีทุกคนเท่ากัน, สร้างบัญชีแรกตอนติดตั้ง, Argon2, session cookie, จำกัดการ login ผิด
   - บันทึกผู้ใช้ใน jobs/runs, หน้า System ย้ายจาก `legacy/streamlit/utils/resource_monitor.py`
   - Tests: ทุก endpoint ต้อง login ยกเว้น health, session หมดอายุ, จำกัดการ login ผิด
   - Demo: login แล้วเห็นชื่อตัวเองใน run และเห็นสถานะเครื่องในหน้า System
   - _Requirements: 8.1, 8.2, 8.3, 8.4, 8.5, 8.6_
 
-- [ ] 13. พร้อมใช้งานจริง + ขัด UI
+- [~] 13. พร้อมใช้งานจริง + ขัด UI (ทำแล้ว: ลบ dataset/experiment/run พร้อมไฟล์, backup SQLite, log JSON, README ใหม่, ทดสอบโหลด 5 ล้านแถว 5 ผู้ใช้ ผ่านโดยไม่มี error (หน้าตาราง median 0.39 วินาที p95 0.89, RAM รวมสูงสุด 3.1 GB ขณะเทรนและเปิดตารางพร้อมกัน); ยังไม่ได้ทำ: ทดสอบ docker compose จริง (Docker Desktop ไม่ได้เปิด), `/impeccable critique` และ `audit` แบบเต็ม (รันได้แค่ `detect` ได้ `[]` กับดูภาพหน้าจอเอง), ธีมมืดและ en/zh ด้วยตา, ทดสอบ 10 ล้านแถว)
   - ลบ dataset/โมเดลเก่า, แสดงการใช้ดิสก์, backup SQLite, log แบบมีโครงสร้าง, error ที่อ่านเข้าใจได้ทั้ง 3 ภาษา
   - `/impeccable critique`, `audit`, `polish` หน้าหลัก
   - ทดสอบโหลด 5-10 ล้านแถวกับผู้ใช้ 5 คน

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Run } from '#lib/api/training.js';
 import { setLocale } from '#lib/i18n/index.svelte.js';
@@ -52,8 +52,58 @@ describe('Experiment page', () => {
 
     expect(await screen.findByRole('heading', { name: 'shop: colour' })).toBeInTheDocument();
     expect(screen.getByText('accuracy 0.9123')).toBeInTheDocument();
-    expect(screen.getByText('XGBoost')).toBeInTheDocument();
-    expect(trainingApi.listRuns).toHaveBeenCalledWith(2);
+    expect(within(screen.getByRole('table')).getByText('XGBoost')).toBeInTheDocument();
+    expect(trainingApi.listRuns).toHaveBeenCalledWith(
+      2,
+      50,
+      expect.objectContaining({ sort: 'created', desc: true })
+    );
+  });
+
+  it('asks the server for the best first, with the smaller number first for errors', async () => {
+    trainingApi.listRuns.mockResolvedValue({ total: 1, items: [run(9)] });
+    render(Page);
+    await screen.findByRole('heading', { name: 'shop: colour' });
+
+    await fireEvent.change(screen.getByRole('combobox', { name: 'Show first' }), {
+      target: { value: 'rmse' }
+    });
+
+    await waitFor(() =>
+      expect(trainingApi.listRuns).toHaveBeenLastCalledWith(
+        2,
+        50,
+        expect.objectContaining({ sort: 'rmse', desc: false })
+      )
+    );
+    await fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), {
+      target: { value: 'failed' }
+    });
+    await waitFor(() =>
+      expect(trainingApi.listRuns).toHaveBeenLastCalledWith(
+        2,
+        50,
+        expect.objectContaining({ status: 'failed' })
+      )
+    );
+  });
+
+  it('links to the comparison once two finished runs are ticked, and not before', async () => {
+    trainingApi.listRuns.mockResolvedValue({
+      total: 3,
+      items: [run(9), run(8), run(7, { status: 'failed', metrics: null })]
+    });
+    render(Page);
+    await screen.findByRole('heading', { name: 'shop: colour' });
+
+    expect(screen.getByText('Tick 2 to 4 finished runs to compare them.')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /RUN-007/ })).toBeDisabled();
+    await fireEvent.click(screen.getByRole('checkbox', { name: /RUN-009/ }));
+    expect(screen.queryByRole('link', { name: /Compare/ })).toBeNull();
+    await fireEvent.click(screen.getByRole('checkbox', { name: /RUN-008/ }));
+
+    const link = screen.getByRole('link', { name: 'Compare 2 runs' });
+    expect(link).toHaveAttribute('href', expect.stringMatching(/\/compare\?runs=8%2C9$/));
   });
 
   it('says so when there are no runs', async () => {

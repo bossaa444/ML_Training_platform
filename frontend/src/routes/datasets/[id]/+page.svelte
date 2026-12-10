@@ -4,6 +4,7 @@
   import { page } from '$app/state';
   import { resolve } from '$app/paths';
   import {
+    deleteDataset,
     getDataset,
     getProfile,
     getRows,
@@ -13,6 +14,7 @@
     type RowFilter
   } from '#lib/api/datasets.js';
   import ColumnPanel from '#lib/components/ColumnPanel.svelte';
+  import ConfirmDelete from '#lib/components/ConfirmDelete.svelte';
   import CorrelationGrid from '#lib/components/CorrelationGrid.svelte';
   import DataGrid from '#lib/components/DataGrid.svelte';
   import FilterBar, {
@@ -23,7 +25,7 @@
   import Icon from '#lib/components/Icon.svelte';
   import IdBand from '#lib/components/IdBand.svelte';
   import ProgressBar from '#lib/components/ProgressBar.svelte';
-  import { messageFor } from '#lib/errors.js';
+  import { describeError, messageFor } from '#lib/errors.js';
   import { formatStat, percentText } from '#lib/explore/columns.js';
   import { RowStore } from '#lib/explore/rows.svelte.js';
   import { pickVersion, requestedVersion, withQuery } from '#lib/explore/versions.js';
@@ -50,6 +52,18 @@
   const tag = $derived(localeTag());
 
   // ---- the dataset itself -----------------------------------------------------------------
+
+  let deleteError = $state<string | null>(null);
+
+  async function remove() {
+    deleteError = null;
+    try {
+      await deleteDataset(datasetId);
+      await goto(resolve('/datasets'));
+    } catch (error) {
+      deleteError = describeError(error);
+    }
+  }
 
   async function load() {
     try {
@@ -275,6 +289,14 @@
             <Icon name="chevron-right" size={16} />
             {t('explore.train')}
           </a>
+          <ConfirmDelete
+            label={t('delete.dataset')}
+            warning={t('delete.dataset.confirm', { name: detail.name })}
+            onconfirm={remove}
+          />
+          {#if deleteError}
+            <p class="problem" role="alert"><Icon name="alert" size={18} />{deleteError}</p>
+          {/if}
         </div>
         <!-- eslint-enable svelte/no-navigation-without-resolve -->
       {/if}

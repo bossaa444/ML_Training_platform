@@ -14,6 +14,13 @@ interface ErrorBody {
   params?: Record<string, unknown>;
 }
 
+let onLoginRequired: (() => void) | null = null;
+
+/** Called whenever the server says the login has ended, so the page can show the login form. */
+export function setLoginRequiredHandler(handler: (() => void) | null) {
+  onLoginRequired = handler;
+}
+
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
@@ -23,7 +30,10 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as ErrorBody | null;
-    throw new ApiError(response.status, body?.code ?? 'api.error', body?.params ?? {});
+    const code = body?.code ?? 'api.error';
+    if (response.status === 401 && code === 'auth.required') onLoginRequired?.();
+    throw new ApiError(response.status, code, body?.params ?? {});
   }
+  if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }

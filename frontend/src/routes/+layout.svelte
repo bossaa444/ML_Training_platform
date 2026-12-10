@@ -7,8 +7,10 @@
 
   import { onMount } from 'svelte';
   import favicon from '#lib/assets/favicon.svg';
+  import LoginForm from '#lib/components/LoginForm.svelte';
   import Sidebar from '#lib/components/Sidebar.svelte';
   import Topbar from '#lib/components/Topbar.svelte';
+  import { auth, refreshAuth, watchLogin } from '#lib/auth.svelte.js';
   import { initLocale, t } from '#lib/i18n/index.svelte.js';
   import { startSummaryPolling } from '#lib/jobs.svelte.js';
   import { initTheme } from '#lib/theme.svelte.js';
@@ -21,7 +23,15 @@
   onMount(() => {
     initLocale();
     initTheme();
-    return startSummaryPolling();
+    const stopWatching = watchLogin();
+    void refreshAuth();
+    return stopWatching;
+  });
+
+  // job counts are polled only while someone is logged in (or logins are off)
+  const ready = $derived(auth.phase === 'in' || auth.phase === 'open');
+  $effect(() => {
+    if (ready) return startSummaryPolling();
   });
 </script>
 
@@ -32,20 +42,40 @@
 
 <a class="skip" href="#content">{t('nav.skip')}</a>
 
-<div class="shell">
-  <Sidebar {collapsed} ontoggle={() => (collapsed = !collapsed)} />
-  <div class="column">
-    <Topbar />
-    <main id="content" tabindex="-1">
-      {@render children()}
-    </main>
+{#if ready}
+  <div class="shell">
+    <Sidebar {collapsed} ontoggle={() => (collapsed = !collapsed)} />
+    <div class="column">
+      <Topbar />
+      <main id="content" tabindex="-1">
+        {@render children()}
+      </main>
+    </div>
   </div>
-</div>
+{:else if auth.phase === 'login' || auth.phase === 'setup'}
+  <LoginForm mode={auth.phase} />
+{:else if auth.phase === 'error'}
+  <div class="wait">
+    <p role="alert">{t('auth.loadError')}</p>
+    <button type="button" class="btn" onclick={() => refreshAuth()}>{t('api.retry')}</button>
+  </div>
+{:else}
+  <div class="wait"><p role="status">{t('auth.checking')}</p></div>
+{/if}
 
 <style>
   .shell {
     display: flex;
     min-height: 100vh;
+  }
+
+  .wait {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--s-3);
+    padding: var(--s-6);
+    color: var(--c-text-muted);
   }
 
   .column {

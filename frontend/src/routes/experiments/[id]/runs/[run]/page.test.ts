@@ -21,7 +21,10 @@ vi.mock('#lib/api/jobs.js', async (importOriginal) => ({
   ...jobsApi
 }));
 
-const trainingApi = vi.hoisted(() => ({ getRun: vi.fn() }));
+const navigation = vi.hoisted(() => ({ goto: vi.fn() }));
+vi.mock('$app/navigation', () => navigation);
+
+const trainingApi = vi.hoisted(() => ({ getRun: vi.fn(), deleteRun: vi.fn() }));
 vi.mock('#lib/api/training.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('#lib/api/training.js')>()),
   ...trainingApi
@@ -191,6 +194,21 @@ describe('Run page', () => {
 
     expect(await screen.findByText('This run did not finish.')).toBeInTheDocument();
     expect(screen.getByText(/Only 3 rows have a value in the target/)).toBeInTheDocument();
+  });
+
+  it('deletes a finished run after a confirmation and leaves for the experiment', async () => {
+    trainingApi.getRun.mockResolvedValue(run());
+    trainingApi.deleteRun.mockResolvedValue(undefined);
+    render(Page);
+
+    await fireEvent.click(await screen.findByRole('button', { name: 'Delete this run' }));
+    expect(trainingApi.deleteRun).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole('button', { name: 'Yes, delete' }));
+
+    await waitFor(() => expect(trainingApi.deleteRun).toHaveBeenCalledWith(9));
+    await waitFor(() =>
+      expect(navigation.goto).toHaveBeenCalledWith(expect.stringMatching(/\/experiments\/2$/))
+    );
   });
 
   it('says so when a run was cancelled', async () => {

@@ -6,10 +6,12 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from mltp.connectors.job import FetchParams, run_fetch
 from mltp.datasets.ingest import IngestParams, run_ingest
 from mltp.datasets.prepare_job import ApplyParams, run_apply
 from mltp.datasets.profile_job import ProfileParams, run_profile
 from mltp.jobs.context import JobContext, JobFailure
+from mltp.serving.job import PredictParams, run_predict
 from mltp.training.train_job import TrainParams, run_train
 
 
@@ -45,4 +47,6 @@ REGISTRY: dict[str, JobType] = {
     "profile_dataset": JobType("profile_dataset", ProfileParams, run_profile),
     "apply_recipe": JobType("apply_recipe", ApplyParams, run_apply),
     "train_model": JobType("train_model", TrainParams, run_train),
+    "batch_predict": JobType("batch_predict", PredictParams, run_predict),
+    "fetch_connector": JobType("fetch_connector", FetchParams, run_fetch),
 }

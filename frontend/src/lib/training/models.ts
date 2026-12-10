@@ -69,3 +69,38 @@ export function overfitGap(metrics: Record<string, number> | null, task: Task): 
   if (typeof test !== 'number' || typeof train !== 'number') return null;
   return train - test;
 }
+
+/** What a list of runs can be sorted by: time first, then the scores people compare. */
+export const SORTS = ['created', 'accuracy', 'f1_macro', 'roc_auc', 'r2', 'rmse', 'mae'] as const;
+
+/** Scores where a smaller number is the better one. */
+export const LOWER_IS_BETTER = new Set(['rmse', 'mae', 'median_abs_error', 'log_loss']);
+
+/** The most runs the compare page shows side by side. */
+export const MAX_COMPARE = 4;
+
+/** The desc flag for the API that puts the best first: biggest, unless smaller is better. */
+export const bestFirstDescending = (sort: string): boolean => !LOWER_IS_BETTER.has(sort);
+
+/** Run numbers from ?runs=3,5,7: whole numbers above zero, no repeats, at most MAX_COMPARE. */
+export function parseRunIds(text: string | null): number[] {
+  if (!text) return [];
+  const ids = text
+    .split(',')
+    .filter((part) => /^\d+$/.test(part))
+    .map(Number)
+    .filter((n) => n > 0);
+  return [...new Set(ids)].slice(0, MAX_COMPARE);
+}
+
+/** The position of the best score in the list, or null if fewer than two runs have one or they tie. */
+export function bestIndex(values: (number | undefined)[], lowerIsBetter: boolean): number | null {
+  const scored = values.flatMap((v, i) =>
+    typeof v === 'number' && Number.isFinite(v) ? [[v, i]] : []
+  );
+  if (scored.length < 2) return null;
+  const pick = lowerIsBetter ? Math.min : Math.max;
+  const target = pick(...scored.map(([v]) => v));
+  const winners = scored.filter(([v]) => v === target);
+  return winners.length === 1 ? winners[0][1] : null;
+}

@@ -7,6 +7,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from types import FrameType
 
 from mltp.core.db import make_engine
+from mltp.core.logs import configure_logging
 from mltp.core.migrate import upgrade_schema
 from mltp.jobs.runner import run_job
 from mltp.jobs.service import JobService
@@ -59,7 +60,7 @@ class Worker:
 
 def main() -> None:
     settings = get_settings()
-    logging.basicConfig(level=settings.log_level)
+    configure_logging(settings.log_level, settings.log_format)
 
     for directory in (settings.uploads_dir, settings.datasets_dir, settings.tmp_dir):
         directory.mkdir(parents=True, exist_ok=True)

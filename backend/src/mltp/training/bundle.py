@@ -34,8 +34,26 @@ class ModelBundle:
             raise TrainError("training.missing_columns", {"columns": missing})
 
     def _inputs(self, frame: pd.DataFrame) -> pd.DataFrame:
+        """The model's columns, in training order, with each one in the type it was trained as.
+
+        Rows that arrive as JSON carry text where a number belongs ("3.5") and numbers where text
+        belongs (7). Values that cannot be read as the right type become missing, as they do in
+        training, and the model fills them in.
+        """
         self.check_columns(frame)
-        return frame[[f["name"] for f in self.features]]
+        inputs = frame[[f["name"] for f in self.features]].copy()
+        for feature in self.features:
+            name, role = feature["name"], feature["role"]
+            column = inputs[name]
+            if role == "numeric":
+                numbers = pd.to_numeric(column, errors="coerce").astype(float)
+                inputs[name] = numbers.where(np.isfinite(numbers), np.nan)
+            elif role == "datetime":
+                inputs[name] = pd.to_datetime(column, errors="coerce")
+            else:
+                text = column.astype("string")
+                inputs[name] = text.astype(object).where(text.notna(), np.nan)
+        return inputs
 
     def predict(self, frame: pd.DataFrame) -> list[Any]:
         """A label (classifier) or a number (regression) for each row."""

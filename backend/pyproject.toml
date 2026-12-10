@@ -22,12 +22,21 @@ dependencies = [
   "lightgbm>=4.5",
   "catboost>=1.2.7",
   "pyyaml>=6.0",
+  "httpx>=0.27",
+  "cryptography>=43",
+  "openpyxl>=3.1",
+  "argon2-cffi>=23.1",
+  "psutil>=6.0",
 ]
 
 [project.optional-dependencies]
+# Drivers for the database connectors. SQLite needs none. Install only what you connect to:
+#   pip install ".[postgresql]"   (or mysql, mssql)
+postgresql = ["psycopg[binary]>=3.2"]
+mysql = ["pymysql>=1.1"]
+mssql = ["pyodbc>=5.1"]
 dev = [
   "pytest>=8",
-  "httpx>=0.27",
   "ruff>=0.8",
   "mypy>=1.11",
 ]
@@ -71,6 +80,6 @@ ignore_missing_imports = true
 
 # These libraries ship little or no type information; what we do with them is covered by tests.
 [[tool.mypy.overrides]]
-module = ["sklearn", "sklearn.*", "xgboost", "lightgbm", "catboost", "joblib", "yaml", "pandas", "pandas.*"]
+module = ["sklearn", "sklearn.*", "xgboost", "lightgbm", "catboost", "joblib", "yaml", "pandas", "pandas.*", "psutil", "openpyxl", "openpyxl.*"]
 ignore_missing_imports = true
 follow_imports = "skip"

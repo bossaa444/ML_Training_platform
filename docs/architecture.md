@@ -54,6 +54,48 @@ flowchart LR
 
 ไฟล์โมเดลเป็น pickle จึงโหลดได้เมื่อ SHA-256 ตรงกับที่บันทึกตอนเทรนเท่านั้น (`bundle.load_bundle`)
 
+## ใช้งานโมเดล (`backend/src/mltp/serving/`)
+
+โมเดลมีเลขเดียวกับ run (`/api/models/{run_id}`) และเปิดได้เมื่อ run สำเร็จและไฟล์ตรงกับ SHA-256 เท่านั้น
+
+| Endpoint | หน้าที่ |
+| --- | --- |
+| `GET /api/models/{id}` | คอลัมน์ที่โมเดลต้องการ (ชื่อ, ชนิด), กลุ่มที่ทำนายได้, ขนาด, SHA-256 |
+| `POST /api/models/{id}/predict` | ทำนายแถวที่ส่งมาเป็น JSON (`{"rows": [{...}], "probabilities": false}`) ครั้งละไม่เกิน `MLTP_PREDICT_JSON_MAX_ROWS` แถว |
+| `POST /api/models/{id}/predict-batch` | ต่องาน `batch_predict` ให้ทั้ง dataset version ผลเป็น CSV หรือ Parquet |
+| `GET /api/predictions/{job_id}/download` | ดาวน์โหลดผลของงาน batch ที่เสร็จแล้ว |
+| `GET /api/models/{id}/download` | ดาวน์โหลดไฟล์โมเดล (joblib) พร้อมหัว `X-Model-SHA256` |
+
+- batch อ่านและให้คะแนนทีละ `MLTP_PREDICT_CHUNK_ROWS` แถว เขียนเป็นไฟล์ Parquet ย่อยแล้วรวมตอนท้าย จึงใช้ RAM ประมาณหนึ่งก้อนไม่ว่าตารางจะใหญ่แค่ไหน
+- ผลลัพธ์คงคอลัมน์เดิมทุกคอลัมน์และลำดับแถวเดิม แล้วเพิ่ม `prediction` (กับ `probability_<กลุ่ม>` ถ้าขอ) ถ้าชื่อซ้ำจะเติม `_2`
+- ไฟล์ที่ผู้ใช้อัปโหลดเป็น CSV เท่านั้น ระบบไม่เคย unpickle ไฟล์ที่ผู้ใช้ส่งมา
+- ถ้าคอลัมน์ไม่ครบจะได้ `training.missing_columns` พร้อมรายชื่อ ก่อนที่งานจะถูกต่อคิว
+- `GET /api/runs` กรองด้วย `status`, `model` และเรียงด้วย `sort` (`created`, `model` หรือชื่อ metric) กับ `desc`
+
+## Connectors (`backend/src/mltp/connectors/`)
+
+ดึงข้อมูลจากภายนอกมาเป็น dataset version ใหม่ (Parquet) โดยใช้ job `fetch_connector` ครั้งแรกสร้าง dataset ครั้งต่อไป (refresh) เพิ่ม version ใหม่และคง version เดิมไว้
+
+| ชนิด | อ่านจาก | ข้อควรรู้ |
+| --- | --- | --- |
+| `database` | SQLite, PostgreSQL, MySQL, SQL Server ผ่าน SQLAlchemy | รันได้เฉพาะ `SELECT` เดียว ตรวจก่อนบันทึกและก่อนรันทุกครั้ง SQLite เปิดแบบอ่านอย่างเดียว PostgreSQL/MySQL ตั้ง session เป็น read only SQL Server ควรใช้บัญชีที่มีสิทธิ์อ่านอย่างเดียว ไดรเวอร์ติดตั้งเพิ่มด้วย `pip install ".[postgresql]"` (หรือ `mysql`, `mssql`) |
+| `rest_api` | JSON ผ่าน HTTP(S) | แบ่งหน้าแบบเลขหน้า, offset หรือ cursor จำกัดจำนวนหน้า ปฏิเสธที่อยู่ที่ฝังรหัสผ่าน JSON ซ้อนถูกแปลงเป็นคอลัมน์ `a.b` และ list เป็นข้อความ JSON |
+| `server_files` | CSV, TSV, Parquet, Excel (.xlsx), JSON (.json, .jsonl) | อ่านได้เฉพาะโฟลเดอร์ใน `MLTP_FILES_DIRS` path ถูก resolve (ตาม `..` และ link) แล้วเทียบกับโฟลเดอร์ก่อนใช้ |
+
+- ข้อมูลถูกอ่านและเขียนเป็นก้อน (`MLTP_CONNECTOR_CHUNK_ROWS`) แล้วรวมเป็นไฟล์เดียว จึงใช้ RAM ประมาณหนึ่งก้อน
+- รหัสผ่าน, header และ query parameter ที่เป็นความลับเก็บเข้ารหัส (Fernet) ใน `connectors.secret` ไม่ปรากฏใน response, log หรือ error ทุกข้อความที่มาจากภายนอกผ่าน `redact` ก่อนบันทึก
+- REST connector เรียก URL ใดก็ได้ที่เป็น http(s) จากเซิร์ฟเวอร์ เหมาะกับทีมที่ไว้ใจกัน ถ้าเปิดให้คนนอกใช้ควรกั้นด้วยไฟร์วอลล์ขาออก
+
+## Login และสถานะระบบ (`backend/src/mltp/auth/`, `mltp/system/`)
+
+- บัญชีทุกคนสิทธิ์เท่ากัน บัญชีแรกสร้างผ่านหน้าเว็บ (`POST /api/auth/setup`) ครั้งเดียว คนที่ login แล้วเพิ่มบัญชีอื่นได้ (`POST /api/users`)
+- รหัสผ่านเก็บเป็น Argon2 session token สุ่มยาว 32 byte เก็บใน cookie `mltp_session` (`HttpOnly`, `SameSite=Lax`, `Secure` เมื่อเข้าทาง HTTPS) ฐานข้อมูลเก็บเฉพาะ SHA-256 ของ token
+- middleware ปฏิเสธทุก `/api/*` ที่ไม่มี session ด้วย 401 `auth.required` ยกเว้น `/api/health`, `/api/auth/status|setup|login|logout`
+- ใส่รหัสผ่านผิดเกินกำหนดจะถูกล็อกทั้งชื่อผู้ใช้และ IP (429 พร้อม `Retry-After`) การเปลี่ยนรหัสผ่านทำให้ทุก session ของบัญชีนั้นสิ้นสุด
+- ชื่อผู้ใช้ถูกบันทึกใน `created_by` ของ job, dataset, experiment และ run (job ที่ถูกต่อคิวโดย job อื่นใช้ชื่อเดียวกัน)
+- ไม่ได้ตั้ง IP จาก `X-Forwarded-For` เพราะปลอมได้ ถ้าอยู่หลัง proxy การจำกัดต่อ IP จะนับ IP ของ proxy
+- `GET /api/system/stats` ให้ CPU, RAM, GPU (ผ่าน `nvidia-smi`), ดิสก์, ขนาดสิ่งที่เครื่องมือเก็บ และคิวงาน สำหรับหน้า System
+
 ## ความปลอดภัย
 
 - SQL ใช้ parameter เสมอ

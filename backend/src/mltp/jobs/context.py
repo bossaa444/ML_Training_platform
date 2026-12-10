@@ -33,8 +33,11 @@ class JobContext:
         return self._service.engine
 
     def enqueue(self, job_type: str, params: dict[str, Any]) -> int:
-        """Queue a follow-up job, for example a profile once an import has finished."""
-        return self._service.enqueue(job_type, params)
+        """Queue a follow-up job, for example a profile once an import has finished. It belongs
+        to the same person as the job that queued it."""
+        current = self._service.get(self.job_id)
+        owner = current["created_by"] if current else None
+        return self._service.enqueue(job_type, params, created_by=owner)
 
     def cancel_requested(self) -> bool:
         return self._service.is_cancel_requested(self.job_id)

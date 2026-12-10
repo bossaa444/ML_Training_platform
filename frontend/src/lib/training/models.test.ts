@@ -1,5 +1,39 @@
 import { describe, expect, it } from 'vitest';
-import { changedParams, headline, isActive, modelName, overfitGap, parseIntList } from './models';
+import {
+  bestFirstDescending,
+  bestIndex,
+  changedParams,
+  headline,
+  isActive,
+  modelName,
+  overfitGap,
+  parseIntList,
+  parseRunIds
+} from './models';
+
+describe('comparing runs', () => {
+  it('reads run numbers from the address, ignoring junk, repeats and extras', () => {
+    expect(parseRunIds('3,5,7')).toEqual([3, 5, 7]);
+    expect(parseRunIds('3,x,3,0,-1,4.5,9')).toEqual([3, 9]);
+    expect(parseRunIds('1,2,3,4,5,6')).toEqual([1, 2, 3, 4]);
+    expect(parseRunIds(null)).toEqual([]);
+    expect(parseRunIds('')).toEqual([]);
+  });
+
+  it('finds the best score, with the smaller number winning for errors', () => {
+    expect(bestIndex([0.8, 0.95, 0.9], false)).toBe(1);
+    expect(bestIndex([5, 2, 9], true)).toBe(1);
+    expect(bestIndex([0.8, undefined], false)).toBeNull(); // nothing to compare against
+    expect(bestIndex([0.9, 0.9], false)).toBeNull(); // a tie has no winner
+    expect(bestIndex([undefined, 0.7, 0.9], false)).toBe(2);
+  });
+
+  it('sorts errors upward and every other score downward', () => {
+    expect(bestFirstDescending('accuracy')).toBe(true);
+    expect(bestFirstDescending('rmse')).toBe(false);
+    expect(bestFirstDescending('created')).toBe(true);
+  });
+});
 
 describe('modelName', () => {
   it('uses the well known name, and the id for a model it has not heard of', () => {

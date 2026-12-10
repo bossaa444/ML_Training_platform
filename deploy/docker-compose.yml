@@ -9,7 +9,13 @@ x-app: &app
     - ../data:/data
   environment:
     MLTP_LOG_LEVEL: ${MLTP_LOG_LEVEL:-INFO}
+    MLTP_LOG_FORMAT: ${MLTP_LOG_FORMAT:-json}
     MLTP_MAX_CONCURRENT_JOBS: ${MLTP_MAX_CONCURRENT_JOBS:-1}
+    # The key that protects saved connector passwords. Leave it empty to let the app make one in
+    # the data folder (then the data folder is what you must back up and keep safe).
+    MLTP_SECRET_KEY: ${MLTP_SECRET_KEY:-}
+    MLTP_AUTH_ENABLED: ${MLTP_AUTH_ENABLED:-true}
+    MLTP_COOKIE_SECURE: ${MLTP_COOKIE_SECURE:-auto}
   restart: unless-stopped
 
 services:

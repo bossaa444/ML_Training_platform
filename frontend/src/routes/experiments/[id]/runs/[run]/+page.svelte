@@ -4,7 +4,9 @@
   import { resolve } from '$app/paths';
   import { getDataset } from '#lib/api/datasets.js';
   import { cancelJob, followJob, type Job } from '#lib/api/jobs.js';
-  import { getRun, type RunDetail } from '#lib/api/training.js';
+  import { goto } from '$app/navigation';
+  import { deleteRun, getRun, type RunDetail } from '#lib/api/training.js';
+  import ConfirmDelete from '#lib/components/ConfirmDelete.svelte';
   import ConfusionMatrix from '#lib/components/ConfusionMatrix.svelte';
   import Histogram from '#lib/components/Histogram.svelte';
   import Icon from '#lib/components/Icon.svelte';
@@ -92,6 +94,16 @@
     return () => clearInterval(tick);
   });
 
+  async function remove() {
+    actionError = null;
+    try {
+      await deleteRun(runId);
+      await goto(resolve('/experiments/[id]', { id: String(experimentId) }));
+    } catch (error) {
+      actionError = describeError(error);
+    }
+  }
+
   async function cancel() {
     if (jobId === null) return;
     cancelling = true;
@@ -170,6 +182,17 @@
       <h1>{modelName(run.model_id)}</h1>
       <IdBand kind="RUN" n={run.id} />
       <StatusBadge status={run.status} {cancelling} />
+      {#if run.status === 'succeeded'}
+        <a
+          class="btn use"
+          href={resolve('/experiments/[id]/runs/[run]/predict', {
+            id: String(run.experiment_id),
+            run: String(run.id)
+          })}
+        >
+          {t('run.use')}
+        </a>
+      {/if}
     </div>
     <dl class="facts">
       <div>
@@ -185,6 +208,12 @@
         <dt>{t('run.fact.target')}</dt>
         <dd>{run.target} ({t(`train.task.${run.task}`)})</dd>
       </div>
+      {#if run.created_by}
+        <div>
+          <dt>{t('run.fact.by')}</dt>
+          <dd>{run.created_by}</dd>
+        </div>
+      {/if}
       {#if run.started_at}
         <div>
           <dt>{t('run.fact.started')}</dt>
@@ -446,6 +475,16 @@
       </dl>
     {/if}
 
+    {#if !active}
+      <div class="danger-zone">
+        <ConfirmDelete
+          label={t('delete.run')}
+          warning={t('delete.run.confirm')}
+          onconfirm={remove}
+        />
+      </div>
+    {/if}
+
     {#if model && Object.keys(model.versions).length > 0}
       <h3>{t('run.versions')}</h3>
       <dl class="facts stacked">
@@ -484,6 +523,15 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--s-3);
+  }
+
+  .danger-zone {
+    margin-top: var(--s-5);
+  }
+
+  .use {
+    margin-left: auto;
+    text-decoration: none;
   }
 
   .facts {

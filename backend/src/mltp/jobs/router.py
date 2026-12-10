@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
 
+from mltp.auth.deps import CurrentUser
 from mltp.core.errors import ApiError
 from mltp.jobs.registry import REGISTRY
 from mltp.jobs.schemas import JobCreate, JobList, JobOut, JobSummary
@@ -33,7 +34,7 @@ def _require(service: JobService, job_id: int) -> dict[str, Any]:
 
 
 @router.post("", response_model=JobOut, status_code=201)
-def create_job(body: JobCreate, service: Service) -> JobOut:
+def create_job(body: JobCreate, service: Service, who: CurrentUser) -> JobOut:
     job_type = REGISTRY.get(body.type)
     if job_type is None:
         raise ApiError(422, "job.unknown_type", {"type": body.type})
@@ -45,7 +46,7 @@ def create_job(body: JobCreate, service: Service) -> JobOut:
             "job.invalid_params",
             {"errors": error.errors(include_url=False, include_context=False, include_input=False)},
         ) from error
-    job_id = service.enqueue(job_type.name, params.model_dump())
+    job_id = service.enqueue(job_type.name, params.model_dump(), created_by=who)
     return JobOut.model_validate(_require(service, job_id))
 
 
