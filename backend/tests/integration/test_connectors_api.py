@@ -15,6 +15,7 @@ from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
+from conftest import project_of
 from mltp.jobs.service import JobService
 from mltp.jobs.worker import Worker
 from mltp.main import create_app
@@ -185,9 +186,8 @@ def run_jobs(client: TestClient, settings: Settings) -> None:
 
 
 def create(client: TestClient, name: str, kind: str, config: dict[str, Any], **extra: Any) -> Any:
-    return client.post(
-        "/api/connectors", json={"name": name, "kind": kind, "config": config, **extra}
-    )
+    body = {"name": name, "kind": kind, "config": config, "project_id": project_of(client)}
+    return client.post("/api/connectors", json={**body, **extra})
 
 
 def fetch(client: TestClient, settings: Settings, connector_id: int) -> dict[str, Any]:

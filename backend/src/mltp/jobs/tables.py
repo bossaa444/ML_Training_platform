@@ -4,6 +4,7 @@ from sqlalchemy import (
     Column,
     DateTime,
     Float,
+    ForeignKey,
     Index,
     Integer,
     MetaData,
@@ -14,7 +15,9 @@ from sqlalchemy import (
 
 metadata = MetaData()
 
-# Mirrors migrations/versions/0001_create_jobs.py. The migration is the source of truth.
+# Mirrors migrations/versions/0001_create_jobs.py and 0008_roles_projects.py. The migrations
+# are the source of truth. ``project_id`` stays nullable in the database (jobs created by
+# earlier versions, or outside a project, have none).
 jobs = Table(
     "jobs",
     metadata,
@@ -35,7 +38,14 @@ jobs = Table(
     Column("finished_at", DateTime),
     Column("updated_at", DateTime, nullable=False),
     Column("version", Integer, nullable=False, server_default="0"),
+    Column(
+        "project_id",
+        Integer,
+        ForeignKey("projects.id", ondelete="CASCADE", name="fk_jobs_project"),
+        nullable=True,
+    ),
     Index("ix_jobs_status_id", "status", "id"),
+    Index("ix_jobs_project", "project_id"),
 )
 
 QUEUED = "queued"

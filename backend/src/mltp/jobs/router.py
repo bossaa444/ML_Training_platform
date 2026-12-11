@@ -7,6 +7,9 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
 
+from mltp.access.guard import Guarded
+from mltp.access.policy import Action
+from mltp.access.principal import CurrentPrincipal
 from mltp.auth.deps import CurrentUser
 from mltp.core.errors import ApiError
 from mltp.jobs.registry import REGISTRY
@@ -34,7 +37,10 @@ def _require(service: JobService, job_id: int) -> dict[str, Any]:
 
 
 @router.post("", response_model=JobOut, status_code=201)
-def create_job(body: JobCreate, service: Service, who: CurrentUser) -> JobOut:
+def create_job(body: JobCreate, service: Service, who: CurrentUser, guard: Guarded) -> JobOut:
+    if body.project_id is None:
+        raise ApiError(422, "project.required")
+    guard.project(body.project_id, Action.EDIT)
     job_type = REGISTRY.get(body.type)
     if job_type is None:
         raise ApiError(422, "job.unknown_type", {"type": body.type})
@@ -46,13 +52,17 @@ def create_job(body: JobCreate, service: Service, who: CurrentUser) -> JobOut:
             "job.invalid_params",
             {"errors": error.errors(include_url=False, include_context=False, include_input=False)},
         ) from error
-    job_id = service.enqueue(job_type.name, params.model_dump(), created_by=who)
+    job_id = service.enqueue(
+        job_type.name, params.model_dump(), created_by=who, project_id=body.project_id
+    )
     return JobOut.model_validate(_require(service, job_id))
 
 
 @router.get("", response_model=JobList)
 def list_jobs(
     service: Service,
+    principal: CurrentPrincipal,
+    project_id: Annotated[int | None, Query()] = None,
     status: Annotated[list[str] | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
@@ -60,22 +70,28 @@ def list_jobs(
     unknown = [s for s in status or [] if s not in STATUSES]
     if unknown:
         raise ApiError(422, "job.invalid_status", {"status": unknown})
-    items, total = service.list_jobs(status, limit, offset)
+    items, total = service.list_jobs(status, limit, offset, principal.visible(project_id))
     return JobList(items=[JobOut.model_validate(i) for i in items], total=total)
 
 
 @router.get("/summary", response_model=JobSummary)
-def job_summary(service: Service) -> JobSummary:
-    return JobSummary(**service.summary())
+def job_summary(
+    service: Service,
+    principal: CurrentPrincipal,
+    project_id: Annotated[int | None, Query()] = None,
+) -> JobSummary:
+    return JobSummary(**service.summary(principal.visible(project_id)))
 
 
 @router.get("/{job_id}", response_model=JobOut)
-def get_job(job_id: int, service: Service) -> JobOut:
+def get_job(job_id: int, service: Service, guard: Guarded) -> JobOut:
+    guard.job(job_id, Action.READ)
     return JobOut.model_validate(_require(service, job_id))
 
 
 @router.post("/{job_id}/cancel", response_model=JobOut)
-def cancel_job(job_id: int, service: Service) -> JobOut:
+def cancel_job(job_id: int, service: Service, guard: Guarded) -> JobOut:
+    guard.job(job_id, Action.EDIT)
     outcome = service.cancel(job_id)
     if outcome == "missing":
         raise ApiError(404, "job.not_found", {"id": job_id})
@@ -120,7 +136,10 @@ async def _job_events(
 
 
 @router.get("/{job_id}/events")
-async def job_events(job_id: int, request: Request, service: Service) -> StreamingResponse:
+async def job_events(
+    job_id: int, request: Request, service: Service, guard: Guarded
+) -> StreamingResponse:
+    await asyncio.to_thread(guard.job, job_id, Action.READ)
     await asyncio.to_thread(_require, service, job_id)
     poll = float(request.app.state.settings.sse_poll_seconds)
     return StreamingResponse(

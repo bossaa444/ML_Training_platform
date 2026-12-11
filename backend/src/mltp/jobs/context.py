@@ -37,7 +37,8 @@ class JobContext:
         to the same person as the job that queued it."""
         current = self._service.get(self.job_id)
         owner = current["created_by"] if current else None
-        return self._service.enqueue(job_type, params, created_by=owner)
+        project_id = current["project_id"] if current else None
+        return self._service.enqueue(job_type, params, created_by=owner, project_id=project_id)
 
     def cancel_requested(self) -> bool:
         return self._service.is_cancel_requested(self.job_id)

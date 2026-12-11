@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from conftest import project_of
 from mltp.jobs.service import JobService
 from mltp.jobs.worker import Worker
 from mltp.main import create_app
@@ -47,7 +48,9 @@ def run_jobs(client: TestClient, settings: Settings) -> None:
 
 def make_dataset(client: TestClient, settings: Settings) -> int:
     response = client.post(
-        "/api/datasets/upload", params={"filename": "d.csv"}, content=CSV.encode()
+        "/api/datasets/upload",
+        params={"filename": "d.csv", "project_id": project_of(client)},
+        content=CSV.encode(),
     )
     run_jobs(client, settings)
     return int(response.json()["dataset_id"])
@@ -133,7 +136,12 @@ def test_deleting_a_dataset_removes_versions_files_experiments_and_models(
     run = train(client, settings, dataset_id)
     connector = client.post(
         "/api/connectors",
-        json={"name": "c", "kind": "server_files", "config": {"path": "x.csv"}},
+        json={
+            "name": "c",
+            "kind": "server_files",
+            "config": {"path": "x.csv"},
+            "project_id": project_of(client),
+        },
     )
     assert connector.status_code == 422  # no such file; the link is checked in the unit below
     folder = settings.datasets_dir / str(dataset_id)
@@ -153,7 +161,9 @@ def test_deleting_a_dataset_removes_versions_files_experiments_and_models(
 
 def test_a_dataset_that_is_still_being_imported_cannot_be_deleted(client: TestClient) -> None:
     uploaded = client.post(
-        "/api/datasets/upload", params={"filename": "d.csv"}, content=CSV.encode()
+        "/api/datasets/upload",
+        params={"filename": "d.csv", "project_id": project_of(client)},
+        content=CSV.encode(),
     ).json()  # the worker has not run
 
     refused = client.delete(f"/api/datasets/{uploaded['dataset_id']}")
@@ -170,7 +180,12 @@ def test_a_connector_forgets_a_dataset_that_was_deleted(
     (folder / "d.csv").write_text(CSV)
     connector = client.post(
         "/api/connectors",
-        json={"name": "c", "kind": "server_files", "config": {"path": "d.csv"}},
+        json={
+            "name": "c",
+            "kind": "server_files",
+            "config": {"path": "d.csv"},
+            "project_id": project_of(client),
+        },
     ).json()
     started = client.post(f"/api/connectors/{connector['id']}/fetch").json()
     run_jobs(client, settings)

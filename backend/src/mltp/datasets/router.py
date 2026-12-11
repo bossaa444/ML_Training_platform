@@ -6,6 +6,9 @@ from typing import Annotated, Any, cast
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import TypeAdapter, ValidationError
 
+from mltp.access.guard import Guarded
+from mltp.access.policy import Action
+from mltp.access.principal import CurrentPrincipal
 from mltp.auth.deps import CurrentUser
 from mltp.core.errors import ApiError
 from mltp.datasets.encoding import CHOICES
@@ -58,7 +61,9 @@ async def upload_csv(
     jobs: Jobs,
     settings: Config,
     who: CurrentUser,
+    guard: Guarded,
     filename: Annotated[str, Query(min_length=1, max_length=255)],
+    project_id: Annotated[int | None, Query()] = None,
     encoding: Annotated[str, Query()] = "auto",
 ) -> UploadOut:
     """Receive a CSV as the raw request body and queue its import.
@@ -66,6 +71,9 @@ async def upload_csv(
     The body is written to disk in pieces, so a file of any size costs about 1 MB of memory.
     The browser sends ``fetch(url, {method: "POST", body: file})`` with the file as the body.
     """
+    if project_id is None:
+        raise ApiError(422, "project.required")
+    guard.project(project_id, Action.EDIT)
     if encoding not in CHOICES:
         raise ApiError(422, "dataset.invalid_encoding", {"allowed": list(CHOICES)})
     name = clean_filename(filename)
@@ -98,10 +106,13 @@ async def upload_csv(
         source_bytes=received,
         raw_path=str(raw),
         encoding_choice=encoding,
+        project_id=project_id,
         created_by=who,
     )
     try:
-        job_id = jobs.enqueue("ingest_csv", {"version_id": version_id}, created_by=who)
+        job_id = jobs.enqueue(
+            "ingest_csv", {"version_id": version_id}, created_by=who, project_id=project_id
+        )
     except Exception:
         datasets.mark_failed(version_id, "dataset.ingest_failed", "could not queue the import")
         raw.unlink(missing_ok=True)
@@ -113,17 +124,24 @@ async def upload_csv(
 @router.get("", response_model=DatasetList)
 def list_datasets(
     datasets: Datasets,
+    principal: CurrentPrincipal,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
+    project_id: Annotated[int | None, Query()] = None,
 ) -> DatasetList:
-    items, total = datasets.list_datasets(limit, offset)
+    items, total = datasets.list_datasets(limit, offset, principal.visible(project_id))
     return DatasetList.model_validate({"items": items, "total": total})
 
 
 @router.get("/recipes", response_model=list[RecipeOut])
-def list_recipes(datasets: Datasets, limit: Annotated[int, Query(ge=1, le=200)] = 100) -> Any:
+def list_recipes(
+    datasets: Datasets,
+    principal: CurrentPrincipal,
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+    project_id: Annotated[int | None, Query()] = None,
+) -> Any:
     """Recipes that made a version, so one can be copied onto another dataset."""
-    return datasets.list_recipes(limit)
+    return datasets.list_recipes(limit, principal.visible(project_id))
 
 
 def _ready_version(datasets: DatasetService, dataset_id: int, version: int) -> dict[str, Any]:
@@ -141,6 +159,7 @@ def get_rows(
     version: int,
     datasets: Datasets,
     settings: Config,
+    guard: Guarded,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 100,
     sort: Annotated[str | None, Query(max_length=512)] = None,
@@ -150,6 +169,7 @@ def get_rows(
     """A page of rows, optionally sorted and filtered. Filters are a JSON list of
     ``{column, op, value}``; they are checked against the dataset's columns and sent to the
     database as parameters."""
+    guard.dataset(dataset_id, Action.READ)
     record = _ready_version(datasets, dataset_id, version)
     try:
         parsed = TypeAdapter(list[Filter]).validate_json(filters) if filters else []
@@ -176,7 +196,8 @@ def get_rows(
 
 
 @router.get("/{dataset_id}/versions/{version}/profile", response_model=ProfileOut)
-def get_profile(dataset_id: int, version: int, datasets: Datasets) -> ProfileOut:
+def get_profile(dataset_id: int, version: int, datasets: Datasets, guard: Guarded) -> ProfileOut:
+    guard.dataset(dataset_id, Action.READ)
     state = datasets.get_profile(dataset_id, version)
     if state is None:
         raise ApiError(404, "dataset.version_not_found", {"id": dataset_id, "version": version})
@@ -185,14 +206,20 @@ def get_profile(dataset_id: int, version: int, datasets: Datasets) -> ProfileOut
 
 @router.post("/{dataset_id}/versions/{version}/profile", response_model=ProfileOut, status_code=202)
 def run_profile_again(
-    dataset_id: int, version: int, datasets: Datasets, jobs: Jobs, who: CurrentUser
+    dataset_id: int, version: int, datasets: Datasets, jobs: Jobs, who: CurrentUser, guard: Guarded
 ) -> ProfileOut:
     """Start the profile again, for a version whose profile failed or was never queued."""
+    guard.dataset(dataset_id, Action.EDIT)
     record = _ready_version(datasets, dataset_id, version)
     state = datasets.get_profile(dataset_id, version)
     if state is not None and state["status"] in ("processing", "ready"):
         return ProfileOut.model_validate(state)
-    job_id = jobs.enqueue("profile_dataset", {"version_id": record["id"]}, created_by=who)
+    job_id = jobs.enqueue(
+        "profile_dataset",
+        {"version_id": record["id"]},
+        created_by=who,
+        project_id=jobs.project_of_dataset(dataset_id),
+    )
     datasets.attach_profile_job(record["id"], job_id)
     state = datasets.get_profile(dataset_id, version)
     return ProfileOut.model_validate(state)
@@ -200,9 +227,15 @@ def run_profile_again(
 
 @router.post("/{dataset_id}/versions/{version}/prepare/preview", response_model=Preview)
 def preview_prepare(
-    dataset_id: int, version: int, body: PreviewIn, datasets: Datasets, settings: Config
+    dataset_id: int,
+    version: int,
+    body: PreviewIn,
+    datasets: Datasets,
+    settings: Config,
+    guard: Guarded,
 ) -> Preview:
     """The first rows after the first ``upto`` steps, and the first step that does not work."""
+    guard.dataset(dataset_id, Action.EDIT)
     record = _ready_version(datasets, dataset_id, version)
     return preview_recipe(
         Path(record["parquet_path"]),
@@ -224,9 +257,11 @@ def save_prepare(
     jobs: Jobs,
     settings: Config,
     who: CurrentUser,
+    guard: Guarded,
 ) -> SavedOut:
     """Apply the recipe in the background and keep the result as a new version. The version it
     starts from is not changed."""
+    guard.dataset(dataset_id, Action.EDIT)
     record = _ready_version(datasets, dataset_id, version)
     problem = validate_recipe(
         Path(record["parquet_path"]), record["columns"], body.recipe, settings.tmp_dir
@@ -241,7 +276,12 @@ def save_prepare(
         dataset_id, record, body.recipe.model_dump(mode="json")
     )
     try:
-        job_id = jobs.enqueue("apply_recipe", {"version_id": version_id}, created_by=who)
+        job_id = jobs.enqueue(
+            "apply_recipe",
+            {"version_id": version_id},
+            created_by=who,
+            project_id=jobs.project_of_dataset(dataset_id),
+        )
     except Exception:
         datasets.mark_failed(version_id, "dataset.ingest_failed", "could not queue the job")
         raise
@@ -250,7 +290,8 @@ def save_prepare(
 
 
 @router.get("/{dataset_id}", response_model=DatasetDetail)
-def get_dataset(dataset_id: int, datasets: Datasets) -> DatasetDetail:
+def get_dataset(dataset_id: int, datasets: Datasets, guard: Guarded) -> DatasetDetail:
+    guard.dataset(dataset_id, Action.READ)
     record = datasets.get_dataset(dataset_id)
     if record is None:
         raise ApiError(404, "dataset.not_found", {"id": dataset_id})

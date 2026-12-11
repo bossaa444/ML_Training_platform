@@ -45,12 +45,14 @@ class ConnectorService:
         kind: str,
         config: dict[str, Any],
         secret: dict[str, Any],
+        project_id: int,
         created_by: str | None = None,
     ) -> int:
         with self.engine.begin() as conn:
             key = conn.execute(
                 insert(connectors).values(
                     name=name,
+                    project_id=project_id,
                     kind=kind,
                     config=config,
                     secret=self.box.seal(secret) if secret else None,
@@ -101,6 +103,7 @@ class ConnectorService:
         return {
             "id": row["id"],
             "name": row["name"],
+            "project_id": row["project_id"],
             "kind": row["kind"],
             "config": row["config"],
             "secret_fields": secret_fields(row["kind"], secret),
@@ -118,10 +121,22 @@ class ConnectorService:
             )
         return self._public(row) if row else None
 
-    def list(self, limit: int = 100, offset: int = 0) -> tuple[list[Record], int]:
+    def list(
+        self, limit: int = 100, offset: int = 0, project_ids: set[int] | None = None
+    ) -> tuple[list[Record], int]:
+        """``project_ids`` None means no filter; an empty set gives an empty page, no query."""
+        if project_ids is not None and not project_ids:
+            return [], 0
+        where = [] if project_ids is None else [connectors.c.project_id.in_(sorted(project_ids))]
         with self.engine.connect() as conn:
-            total = conn.execute(select(func.count()).select_from(connectors)).scalar_one()
+            total = conn.execute(
+                select(func.count()).select_from(connectors).where(*where)
+            ).scalar_one()
             rows = conn.execute(
-                select(connectors).order_by(connectors.c.id.desc()).limit(limit).offset(offset)
+                select(connectors)
+                .where(*where)
+                .order_by(connectors.c.id.desc())
+                .limit(limit)
+                .offset(offset)
             )
             return [self._public(r) for r in rows.mappings().all()], int(total)

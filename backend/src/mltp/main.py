@@ -6,6 +6,8 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from mltp import __version__
+from mltp.access.projects import ProjectService
+from mltp.access.router import router as projects_router
 from mltp.auth.middleware import AuthMiddleware
 from mltp.auth.router import router as auth_router
 from mltp.auth.service import AuthService
@@ -52,6 +54,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.job_service = JobService(engine)
         app.state.dataset_service = DatasetService(engine)
         app.state.training_service = TrainingService(engine)
+        app.state.project_service = ProjectService(engine)
         app.state.model_cache = ModelCache()
         app.state.connector_service = ConnectorService(engine, load_box(settings))
         app.state.auth_service = AuthService(
@@ -72,6 +75,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.add_middleware(AuthMiddleware)
     app.include_router(system_router)
     app.include_router(auth_router)
+    app.include_router(projects_router)
     app.include_router(jobs_router)
     app.include_router(datasets_router)
     app.include_router(training_router)

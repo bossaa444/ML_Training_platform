@@ -16,8 +16,8 @@ from sqlalchemy import (
 
 metadata = MetaData()
 
-# Mirrors migrations/versions/0002_create_datasets.py, 0003 and 0004. The migrations are the
-# source of truth.
+# Mirrors migrations/versions/0002_create_datasets.py, 0003, 0004 and 0008_roles_projects.py.
+# The migrations are the source of truth.
 datasets = Table(
     "datasets",
     metadata,
@@ -25,6 +25,13 @@ datasets = Table(
     Column("name", String(255), nullable=False),
     Column("created_by", String(128)),
     Column("created_at", DateTime, nullable=False),
+    Column(
+        "project_id",
+        Integer,
+        ForeignKey("projects.id", ondelete="RESTRICT", name="fk_datasets_project"),
+        nullable=False,
+    ),
+    Index("ix_datasets_project", "project_id"),
 )
 
 dataset_versions = Table(

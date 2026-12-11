@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 
 class JobCreate(BaseModel):
     type: str
+    project_id: int | None = None
     params: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -21,6 +22,7 @@ class JobOut(BaseModel):
     result: dict[str, Any] | None
     cancel_requested: bool
     created_by: str | None
+    project_id: int | None = None
     created_at: datetime
     started_at: datetime | None
     finished_at: datetime | None

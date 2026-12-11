@@ -1,7 +1,7 @@
 """Accounts, sessions and the count of wrong passwords.
 
-Everyone has the same rights, so there are no roles. Passwords are kept as Argon2 hashes. A
-session token is random and long; only its SHA-256 is stored.
+Each user has a global role (admin or member) and can be disabled. Passwords are kept as Argon2
+hashes. A session token is random and long; only its SHA-256 is stored.
 """
 
 import hashlib
@@ -13,12 +13,16 @@ from typing import Any
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerifyMismatchError
-from sqlalchemy import Engine, delete, func, insert, select, update
+from sqlalchemy import Connection, Engine, delete, func, insert, select, update
 from sqlalchemy.exc import IntegrityError
 
+from mltp.access.policy import GlobalRole, ProjectRole
+from mltp.access.tables import project_members, projects
 from mltp.auth.tables import login_failures, sessions, users
 
 Record = dict[str, Any]
+
+DEFAULT_PROJECT = "Default"
 
 USERNAME = re.compile(r"^[\w.@-]{1,64}$")
 MIN_PASSWORD = 8
@@ -68,6 +72,8 @@ def _public(row: Any) -> Record:
         "username": row["username"],
         "created_at": _aware(row["created_at"]),
         "last_login_at": _aware(row["last_login_at"]),
+        "role": row["role"],
+        "disabled": row["disabled_at"] is not None,
     }
 
 
@@ -93,34 +99,113 @@ class AuthService:
         with self.engine.connect() as conn:
             return int(conn.execute(select(func.count()).select_from(users)).scalar_one())
 
-    def create_user(self, username: str, password: str) -> Record:
+    def _insert_user(self, conn: Connection, name: str, password: str, role: GlobalRole) -> int:
+        key = conn.execute(
+            insert(users).values(
+                username=name,
+                username_key=name.casefold(),
+                password_hash=_hasher.hash(password),
+                created_at=self._now(),
+                role=role.value,
+            )
+        ).inserted_primary_key
+        if key is None:
+            raise RuntimeError("insert did not return a primary key")
+        return int(key[0])
+
+    def create_user(
+        self, username: str, password: str, role: GlobalRole = GlobalRole.MEMBER
+    ) -> Record:
         name = check_new_credentials(username, password)
         try:
             with self.engine.begin() as conn:
-                key = conn.execute(
-                    insert(users).values(
-                        username=name,
-                        username_key=name.casefold(),
-                        password_hash=_hasher.hash(password),
-                        created_at=self._now(),
-                    )
-                ).inserted_primary_key
+                user_id = self._insert_user(conn, name, password, GlobalRole(role))
         except IntegrityError as error:
             raise AuthError("auth.username_taken") from error
-        if key is None:
-            raise RuntimeError("insert did not return a primary key")
-        return {"id": int(key[0]), "username": name}
+        return {"id": user_id, "username": name, "role": GlobalRole(role).value, "disabled": False}
+
+    def setup(self, username: str, password: str) -> Record:
+        """The account made at installation: an admin, and the ``Default`` project when no
+        project exists yet. One transaction. Refused once any account exists."""
+        name = check_new_credentials(username, password)
+        try:
+            with self.engine.begin() as conn:
+                count = conn.execute(select(func.count()).select_from(users)).scalar_one()
+                if count > 0:
+                    raise AuthError("auth.setup_done")
+                user_id = self._insert_user(conn, name, password, GlobalRole.ADMIN)
+                has_project = conn.execute(select(func.count()).select_from(projects)).scalar_one()
+                if not has_project:
+                    now = self._now()
+                    project_id = conn.execute(
+                        insert(projects).values(
+                            name=DEFAULT_PROJECT,
+                            name_key=DEFAULT_PROJECT.casefold(),
+                            created_by=name,
+                            created_at=now,
+                        )
+                    ).inserted_primary_key
+                    if project_id is None:
+                        raise RuntimeError("insert did not return a primary key")
+                    conn.execute(
+                        insert(project_members).values(
+                            project_id=int(project_id[0]),
+                            user_id=user_id,
+                            role=ProjectRole.OWNER.value,
+                            added_at=now,
+                        )
+                    )
+        except IntegrityError as error:
+            raise AuthError("auth.username_taken") from error
+        return {"id": user_id, "username": name, "role": GlobalRole.ADMIN.value, "disabled": False}
 
     def create_first_user(self, username: str, password: str) -> Record:
-        """The account made at installation. Refused once any account exists."""
-        if self.user_count() > 0:
-            raise AuthError("auth.setup_done")
-        return self.create_user(username, password)
+        """Kept for the router until it calls ``setup``."""
+        return self.setup(username, password)
 
     def list_users(self) -> list[Record]:
         with self.engine.connect() as conn:
             rows = conn.execute(select(users).order_by(users.c.id)).mappings().all()
         return [_public(r) for r in rows]
+
+    def get_user(self, user_id: int) -> Record | None:
+        with self.engine.connect() as conn:
+            row = conn.execute(select(users).where(users.c.id == user_id)).mappings().first()
+        return _public(row) if row else None
+
+    def update_user(
+        self, user_id: int, role: GlobalRole | None = None, disabled: bool | None = None
+    ) -> Record:
+        """Change a role and/or the disabled flag in one transaction. Never leaves the system
+        without an active admin. Disabling ends every session of the user."""
+        with self.engine.begin() as conn:
+            row = conn.execute(select(users).where(users.c.id == user_id)).mappings().first()
+            if row is None:
+                raise AuthError("users.not_found")
+            new_role = GlobalRole(role).value if role is not None else row["role"]
+            was_active_admin = row["role"] == GlobalRole.ADMIN.value and row["disabled_at"] is None
+            now_disabled = (row["disabled_at"] is not None) if disabled is None else disabled
+            stays_active_admin = new_role == GlobalRole.ADMIN.value and not now_disabled
+            if was_active_admin and not stays_active_admin:
+                others = conn.execute(
+                    select(func.count())
+                    .select_from(users)
+                    .where(
+                        users.c.id != user_id,
+                        users.c.role == GlobalRole.ADMIN.value,
+                        users.c.disabled_at.is_(None),
+                    )
+                ).scalar_one()
+                if others == 0:
+                    raise AuthError("users.last_admin")
+            values: dict[str, Any] = {"role": new_role}
+            if disabled is not None and now_disabled != (row["disabled_at"] is not None):
+                values["disabled_at"] = self._now() if now_disabled else None
+            conn.execute(update(users).where(users.c.id == user_id).values(**values))
+            if now_disabled:
+                conn.execute(delete(sessions).where(sessions.c.user_id == user_id))
+            fresh = conn.execute(select(users).where(users.c.id == user_id)).mappings().one()
+        return _public(fresh)
 
     def change_password(self, user_id: int, current: str, new: str) -> None:
         with self.engine.connect() as conn:
@@ -176,7 +261,7 @@ class AuthService:
         with self.engine.connect() as conn:
             row = conn.execute(select(users).where(users.c.username_key == key)).mappings().first()
         ok = self._matches(row["password_hash"] if row else _DUMMY, password) and row is not None
-        if not ok or row is None:
+        if not ok or row is None or row["disabled_at"] is not None:
             self._record_failure(key, ip)
             raise AuthError("auth.invalid_login")
         with self.engine.begin() as conn:
@@ -228,7 +313,7 @@ class AuthService:
                 .mappings()
                 .first()
             )
-        if row is None or row["expires_at"] <= self._now():
+        if row is None or row["expires_at"] <= self._now() or row["disabled_at"] is not None:
             return None
         return _public(row)
 

@@ -6,6 +6,7 @@ import duckdb
 import pytest
 from fastapi.testclient import TestClient
 
+from conftest import project_of
 from mltp.jobs.service import JobService
 from mltp.jobs.worker import Worker
 from mltp.main import create_app
@@ -47,7 +48,8 @@ def run_jobs(client: TestClient, settings: Settings) -> None:
 
 
 def upload(client: TestClient, content: bytes, name: str = "data.csv", **query: str) -> Any:
-    return client.post("/api/datasets/upload", params={"filename": name, **query}, content=content)
+    params = {"filename": name, "project_id": project_of(client), **query}
+    return client.post("/api/datasets/upload", params=params, content=content)
 
 
 def parquet_rows(settings: Settings, dataset_id: int, sql: str) -> list[tuple[Any, ...]]:
@@ -251,6 +253,20 @@ def test_a_missing_filename_is_refused(client: TestClient) -> None:
     assert client.post("/api/datasets/upload", content=b"a,b\n").status_code == 422
 
 
+def test_an_upload_without_a_project_is_refused(client: TestClient) -> None:
+    response = client.post("/api/datasets/upload", params={"filename": "a.csv"}, content=b"a,b\n")
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "project.required"
+
+
+def test_the_dataset_and_its_job_belong_to_the_project(client: TestClient, project: int) -> None:
+    ids = upload(client, ENGLISH.encode(), project_id=str(project)).json()
+
+    assert client.get(f"/api/datasets/{ids['dataset_id']}").json()["project_id"] == project
+    assert client.get(f"/api/jobs/{ids['job_id']}").json()["project_id"] == project
+
+
 def test_a_file_over_the_limit_is_refused_while_streaming(tmp_path: Path) -> None:
     small = Settings(data_dir=tmp_path / "d", frontend_dir=tmp_path / "none", max_upload_bytes=100)
     with TestClient(create_app(small)) as client:
@@ -266,7 +282,7 @@ def test_a_declared_size_over_the_limit_is_refused_before_reading(tmp_path: Path
     with TestClient(create_app(small)) as client:
         response = client.post(
             "/api/datasets/upload",
-            params={"filename": "a.csv"},
+            params={"filename": "a.csv", "project_id": project_of(client)},
             content=b"a,b\n1,2\n",
             headers={"content-length": "5000"},
         )

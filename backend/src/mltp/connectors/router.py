@@ -3,6 +3,9 @@ from typing import Annotated, Any, cast
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import ValidationError
 
+from mltp.access.guard import Guarded
+from mltp.access.policy import Action
+from mltp.access.principal import CurrentPrincipal
 from mltp.auth.deps import CurrentUser
 from mltp.connectors import rest, sql
 from mltp.connectors.crypto import SecretError
@@ -75,12 +78,20 @@ def _validate(body: ConnectorIn, settings: Settings) -> tuple[dict[str, Any], di
 
 @router.post("", response_model=ConnectorOut, status_code=201)
 def create_connector(
-    body: ConnectorIn, connectors: Connectors, settings: Config, who: CurrentUser
+    body: ConnectorIn, connectors: Connectors, settings: Config, who: CurrentUser, guard: Guarded
 ) -> ConnectorOut:
+    if body.project_id is None:
+        raise ApiError(422, "project.required")
+    guard.project(body.project_id, Action.EDIT)
     config, secret = _validate(body, settings)
     try:
         connector_id = connectors.create(
-            name=body.name.strip(), kind=body.kind, config=config, secret=secret, created_by=who
+            name=body.name.strip(),
+            kind=body.kind,
+            config=config,
+            secret=secret,
+            project_id=body.project_id,
+            created_by=who,
         )
     except SecretError as error:
         raise _refuse(error) from error
@@ -90,24 +101,29 @@ def create_connector(
 @router.get("", response_model=ConnectorList)
 def list_connectors(
     connectors: Connectors,
+    principal: CurrentPrincipal,
     limit: Annotated[int, Query(ge=1, le=200)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
+    project_id: Annotated[int | None, Query()] = None,
 ) -> ConnectorList:
     try:
-        items, total = connectors.list(limit, offset)
+        items, total = connectors.list(limit, offset, principal.visible(project_id))
     except SecretError as error:
         raise _refuse(error) from error
     return ConnectorList(items=[ConnectorOut.model_validate(i) for i in items], total=total)
 
 
 @router.get("/server-files", response_model=list[ServerFile])
-def server_files(settings: Config) -> list[ServerFile]:
+def server_files(settings: Config, principal: CurrentPrincipal) -> list[ServerFile]:
     """The files in the folders the administrator allows, so one can be picked by name."""
+    if not principal.can_edit_somewhere():
+        raise ApiError(403, "auth.forbidden")
     return [ServerFile.model_validate(f) for f in list_files(settings.files_roots)]
 
 
 @router.get("/{connector_id}", response_model=ConnectorOut)
-def get_connector(connector_id: int, connectors: Connectors) -> ConnectorOut:
+def get_connector(connector_id: int, connectors: Connectors, guard: Guarded) -> ConnectorOut:
+    guard.connector(connector_id, Action.READ)
     try:
         record = connectors.get(connector_id)
     except SecretError as error:
@@ -118,15 +134,19 @@ def get_connector(connector_id: int, connectors: Connectors) -> ConnectorOut:
 
 
 @router.delete("/{connector_id}", status_code=204)
-def delete_connector(connector_id: int, connectors: Connectors) -> None:
+def delete_connector(connector_id: int, connectors: Connectors, guard: Guarded) -> None:
     """Forget the connector. Datasets it made stay."""
+    guard.connector(connector_id, Action.EDIT)
     if not connectors.delete(connector_id):
         raise ApiError(404, "connector.not_found", {"id": connector_id})
 
 
 @router.post("/{connector_id}/test", response_model=PreviewOut)
-def test_connector(connector_id: int, connectors: Connectors, settings: Config) -> PreviewOut:
+def test_connector(
+    connector_id: int, connectors: Connectors, settings: Config, guard: Guarded
+) -> PreviewOut:
     """Connect, run the query or read the first page, and show the first rows."""
+    guard.connector(connector_id, Action.EDIT)
     try:
         found = connectors.get_internal(connector_id)
     except SecretError as error:
@@ -156,8 +176,10 @@ def fetch_connector(
     datasets: Datasets,
     jobs: Jobs,
     who: CurrentUser,
+    guard: Guarded,
 ) -> FetchCreated:
     """Fetch the data into a dataset. The first time makes the dataset; later ones add a version."""
+    project_id = guard.connector(connector_id, Action.EDIT)
     try:
         record = connectors.get(connector_id)
     except SecretError as error:
@@ -168,6 +190,7 @@ def fetch_connector(
         dataset_id=record["dataset_id"],
         name=record["name"],
         label=record["name"],
+        project_id=project_id,
         created_by=who,
     )
     if record["dataset_id"] is None:
@@ -177,6 +200,7 @@ def fetch_connector(
             "fetch_connector",
             {"connector_id": connector_id, "version_id": version_id},
             created_by=who,
+            project_id=project_id,
         )
     except Exception:
         datasets.mark_failed(version_id, "connector.fetch_failed", "could not queue the job")

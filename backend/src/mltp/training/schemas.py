@@ -38,6 +38,7 @@ class RunOut(BaseModel):
     id: int
     experiment_id: int
     dataset_id: int
+    project_id: int | None = None
     dataset_version: int
     status: str  # queued | running | succeeded | failed | cancelled
     model_id: str
@@ -75,6 +76,7 @@ class ExperimentOut(BaseModel):
     id: int
     name: str
     dataset_id: int
+    project_id: int | None = None
     target: str
     created_by: str | None
     created_at: datetime

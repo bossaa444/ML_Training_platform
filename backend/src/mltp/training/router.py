@@ -6,6 +6,9 @@ from typing import Annotated, Any, cast
 import duckdb
 from fastapi import APIRouter, Depends, Query, Request
 
+from mltp.access.guard import Guarded
+from mltp.access.policy import Action
+from mltp.access.principal import CurrentPrincipal
 from mltp.auth.deps import CurrentUser
 from mltp.core.errors import ApiError
 from mltp.datasets.profile import kind_of
@@ -140,8 +143,11 @@ def recommend(body: RecommendIn) -> RecommendOut:
 
 
 @router.post("/training/suggest-task", response_model=SuggestOut)
-def suggest_task(body: SuggestIn, datasets: Datasets, settings: Config) -> SuggestOut:
+def suggest_task(
+    body: SuggestIn, datasets: Datasets, settings: Config, guard: Guarded
+) -> SuggestOut:
     """Whether a column looks like classes or a quantity, so the form can start with a guess."""
+    guard.dataset(body.dataset_id, Action.READ)
     version = _ready_version(datasets, body.dataset_id, body.version)
     type_name, distinct, rows = _target_summary(version, body.target, settings.tmp_dir)
     task, reason = guess_task(kind_of(type_name), type_name, distinct, rows)
@@ -156,8 +162,10 @@ def create_run(
     jobs: Jobs,
     settings: Config,
     who: CurrentUser,
+    guard: Guarded,
 ) -> RunCreated:
     """Queue the training of one model. Runs on the same dataset and target form one experiment."""
+    guard.dataset(body.dataset_id, Action.EDIT)
     version = _ready_version(datasets, body.dataset_id, body.version)
     names = [c["name"] for c in version["columns"]]
     if body.target not in names:
@@ -202,7 +210,12 @@ def create_run(
         created_by=who,
     )
     try:
-        job_id = jobs.enqueue("train_model", {"run_id": run_id}, created_by=who)
+        job_id = jobs.enqueue(
+            "train_model",
+            {"run_id": run_id},
+            created_by=who,
+            project_id=jobs.project_of_dataset(body.dataset_id),
+        )
     except Exception:
         training.mark_failed(run_id, "training.failed", {}, "could not queue the job")
         raise
@@ -219,6 +232,7 @@ def create_run(
 @router.get("/runs", response_model=RunList)
 def list_runs(
     training: Training,
+    principal: CurrentPrincipal,
     experiment_id: int | None = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
@@ -228,17 +242,26 @@ def list_runs(
     model: Annotated[str | None, Query(max_length=64)] = None,
     sort: Annotated[str, Query(max_length=32)] = "created",
     desc: bool = True,
+    project_id: Annotated[int | None, Query()] = None,
 ) -> RunList:
     if sort not in SORTABLE_METRICS | {"created", "model"}:
         raise ApiError(422, "training.invalid_sort", {"sort": sort})
     items, total = training.list_runs(
-        experiment_id, limit, offset, status=status, model_id=model, sort=sort, descending=desc
+        experiment_id,
+        limit,
+        offset,
+        status=status,
+        model_id=model,
+        sort=sort,
+        descending=desc,
+        project_ids=principal.visible(project_id),
     )
     return RunList.model_validate({"items": items, "total": total})
 
 
 @router.get("/runs/{run_id}", response_model=RunDetail)
-def get_run(run_id: int, training: Training) -> RunDetail:
+def get_run(run_id: int, training: Training, guard: Guarded) -> RunDetail:
+    guard.run(run_id, Action.READ)
     record = training.get_run(run_id)
     if record is None:
         raise ApiError(404, "training.run_not_found", {"id": run_id})
@@ -248,15 +271,18 @@ def get_run(run_id: int, training: Training) -> RunDetail:
 @router.get("/experiments", response_model=ExperimentList)
 def list_experiments(
     training: Training,
+    principal: CurrentPrincipal,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
+    project_id: Annotated[int | None, Query()] = None,
 ) -> ExperimentList:
-    items, total = training.list_experiments(limit, offset)
+    items, total = training.list_experiments(limit, offset, principal.visible(project_id))
     return ExperimentList.model_validate({"items": items, "total": total})
 
 
 @router.get("/experiments/{experiment_id}", response_model=ExperimentOut)
-def get_experiment(experiment_id: int, training: Training) -> ExperimentOut:
+def get_experiment(experiment_id: int, training: Training, guard: Guarded) -> ExperimentOut:
+    guard.experiment(experiment_id, Action.READ)
     record = training.get_experiment(experiment_id)
     if record is None:
         raise ApiError(404, "training.experiment_not_found", {"id": experiment_id})

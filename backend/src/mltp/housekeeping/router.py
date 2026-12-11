@@ -3,6 +3,8 @@ from typing import Annotated, cast
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy import Engine
 
+from mltp.access.guard import Guarded
+from mltp.access.policy import Action
 from mltp.core.errors import ApiError
 from mltp.housekeeping import service
 from mltp.settings import Settings
@@ -29,8 +31,9 @@ def _refuse(error: service.InUse | service.Missing) -> ApiError:
 
 
 @router.delete("/datasets/{dataset_id}", status_code=204)
-def delete_dataset(dataset_id: int, engine: Db, settings: Config) -> Response:
+def delete_dataset(dataset_id: int, engine: Db, settings: Config, guard: Guarded) -> Response:
     """Remove a dataset with all its versions, and the experiments and models made from it."""
+    guard.dataset(dataset_id, Action.EDIT)
     try:
         service.delete_dataset(engine, settings, dataset_id)
     except (service.InUse, service.Missing) as error:
@@ -39,7 +42,8 @@ def delete_dataset(dataset_id: int, engine: Db, settings: Config) -> Response:
 
 
 @router.delete("/experiments/{experiment_id}", status_code=204)
-def delete_experiment(experiment_id: int, engine: Db, settings: Config) -> Response:
+def delete_experiment(experiment_id: int, engine: Db, settings: Config, guard: Guarded) -> Response:
+    guard.experiment(experiment_id, Action.EDIT)
     try:
         service.delete_experiment(engine, settings, experiment_id)
     except (service.InUse, service.Missing) as error:
@@ -48,7 +52,8 @@ def delete_experiment(experiment_id: int, engine: Db, settings: Config) -> Respo
 
 
 @router.delete("/runs/{run_id}", status_code=204)
-def delete_run(run_id: int, engine: Db, settings: Config) -> Response:
+def delete_run(run_id: int, engine: Db, settings: Config, guard: Guarded) -> Response:
+    guard.run(run_id, Action.EDIT)
     try:
         service.delete_run(engine, settings, run_id)
     except (service.InUse, service.Missing) as error:

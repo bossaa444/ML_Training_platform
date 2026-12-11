@@ -7,6 +7,7 @@ import duckdb
 import pytest
 from fastapi.testclient import TestClient
 
+from conftest import project_of
 from mltp.jobs.service import JobService
 from mltp.jobs.worker import Worker
 from mltp.main import create_app
@@ -62,7 +63,8 @@ def run_jobs(client: TestClient, settings: Settings) -> None:
 
 
 def upload(client: TestClient, settings: Settings, name: str, csv: str) -> int:
-    response = client.post("/api/datasets/upload", params={"filename": name}, content=csv.encode())
+    params = {"filename": name, "project_id": project_of(client)}
+    response = client.post("/api/datasets/upload", params=params, content=csv.encode())
     assert response.status_code == 202
     run_jobs(client, settings)
     return int(response.json()["dataset_id"])
@@ -333,7 +335,10 @@ def test_a_result_is_only_served_for_a_finished_prediction_job(
     ).json()["job_id"]
     assert client.get(f"/api/predictions/{waiting}/download").status_code == 409
     assert client.get("/api/predictions/999/download").status_code == 404
-    other_job = client.post("/api/jobs", json={"type": "sleep", "params": {"seconds": 0}}).json()
+    other_job = client.post(
+        "/api/jobs",
+        json={"type": "sleep", "params": {"seconds": 0}, "project_id": project_of(client)},
+    ).json()
     assert client.get(f"/api/predictions/{other_job['id']}/download").status_code == 404
 
     run_jobs(client, settings)

@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from conftest import project_of
 from mltp.jobs.service import JobService
 from mltp.jobs.worker import Worker
 from mltp.main import create_app
@@ -47,7 +48,9 @@ def run_jobs(client: TestClient, settings: Settings) -> None:
 
 def imported(client: TestClient, settings: Settings, text: str = CSV) -> int:
     response = client.post(
-        "/api/datasets/upload", params={"filename": "d.csv"}, content=text.encode()
+        "/api/datasets/upload",
+        params={"filename": "d.csv", "project_id": project_of(client)},
+        content=text.encode(),
     )
     assert response.status_code == 202
     run_jobs(client, settings)
@@ -104,7 +107,9 @@ def test_unknown_or_unready_versions_are_reported(client: TestClient, settings: 
     assert rows(client, 999).status_code == 404
 
     created = client.post(
-        "/api/datasets/upload", params={"filename": "d.csv"}, content=CSV.encode()
+        "/api/datasets/upload",
+        params={"filename": "d.csv", "project_id": project_of(client)},
+        content=CSV.encode(),
     ).json()
     pending = rows(client, created["dataset_id"])  # the worker has not run yet
     assert pending.status_code == 409
@@ -113,7 +118,9 @@ def test_unknown_or_unready_versions_are_reported(client: TestClient, settings: 
 
 def test_the_profile_is_computed_after_the_import(client: TestClient, settings: Settings) -> None:
     created = client.post(
-        "/api/datasets/upload", params={"filename": "d.csv"}, content=CSV.encode()
+        "/api/datasets/upload",
+        params={"filename": "d.csv", "project_id": project_of(client)},
+        content=CSV.encode(),
     ).json()
     dataset_id = created["dataset_id"]
     before = client.get(f"/api/datasets/{dataset_id}/versions/1/profile").json()

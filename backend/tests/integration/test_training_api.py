@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from conftest import project_of
 from mltp.jobs.service import JobService
 from mltp.jobs.worker import Worker
 from mltp.main import create_app
@@ -54,7 +55,9 @@ def run_jobs(client: TestClient, settings: Settings) -> None:
 @pytest.fixture
 def dataset_id(client: TestClient, settings: Settings) -> int:
     response = client.post(
-        "/api/datasets/upload", params={"filename": "plant.csv"}, content=CSV.encode()
+        "/api/datasets/upload",
+        params={"filename": "plant.csv", "project_id": project_of(client)},
+        content=CSV.encode(),
     )
     assert response.status_code == 202
     run_jobs(client, settings)
@@ -186,6 +189,9 @@ def test_runs_on_one_dataset_and_target_share_an_experiment(
     one = client.get(f"/api/experiments/{a['experiment_id']}").json()
     assert one["target"] == "label"
     assert client.get("/api/experiments/999").status_code == 404
+    assert one["project_id"] == project_of(client)
+    assert client.get("/api/runs", params={"project_id": 999}).json()["total"] == 0
+    assert client.get("/api/experiments", params={"project_id": 999}).json()["total"] == 0
 
 
 def test_a_regression_run_gives_its_own_kind_of_report(
@@ -261,7 +267,9 @@ def test_unknown_or_unready_datasets_are_reported(client: TestClient) -> None:
     assert start(client, 999).status_code == 404
 
     created = client.post(
-        "/api/datasets/upload", params={"filename": "d.csv"}, content=CSV.encode()
+        "/api/datasets/upload",
+        params={"filename": "d.csv", "project_id": project_of(client)},
+        content=CSV.encode(),
     ).json()
     pending = start(client, created["dataset_id"])  # the worker has not imported it yet
     assert pending.status_code == 409

@@ -28,6 +28,7 @@ class ConnectorIn(BaseModel):
     kind: Kind
     config: dict[str, Any]
     secret: dict[str, Any] = Field(default_factory=dict)
+    project_id: int | None = None  # required; a missing one is answered with project.required
 
 
 class ConnectorOut(BaseModel):
@@ -35,6 +36,7 @@ class ConnectorOut(BaseModel):
 
     id: int
     name: str
+    project_id: int
     kind: Kind
     config: dict[str, Any]
     secret_fields: list[str]

@@ -7,6 +7,7 @@ import duckdb
 import pytest
 from fastapi.testclient import TestClient
 
+from conftest import project_of
 from mltp.jobs.service import JobService
 from mltp.jobs.worker import Worker
 from mltp.main import create_app
@@ -49,7 +50,9 @@ def run_jobs(client: TestClient, settings: Settings) -> None:
 
 def imported(client: TestClient, settings: Settings) -> int:
     response = client.post(
-        "/api/datasets/upload", params={"filename": "d.csv"}, content=CSV.encode()
+        "/api/datasets/upload",
+        params={"filename": "d.csv", "project_id": project_of(client)},
+        content=CSV.encode(),
     )
     assert response.status_code == 202
     run_jobs(client, settings)
@@ -221,7 +224,9 @@ def test_unknown_or_unready_sources_are_reported(client: TestClient, settings: S
     assert prepare(client, 999, STEPS).status_code == 404
 
     created = client.post(
-        "/api/datasets/upload", params={"filename": "d.csv"}, content=CSV.encode()
+        "/api/datasets/upload",
+        params={"filename": "d.csv", "project_id": project_of(client)},
+        content=CSV.encode(),
     ).json()
     pending = prepare(client, created["dataset_id"], STEPS)  # the worker has not run yet
     assert pending.status_code == 409

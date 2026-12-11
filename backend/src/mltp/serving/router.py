@@ -4,6 +4,8 @@ import pandas as pd
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse
 
+from mltp.access.guard import Guarded
+from mltp.access.policy import Action
 from mltp.auth.deps import CurrentUser
 from mltp.core.errors import ApiError
 from mltp.datasets.service import DatasetService
@@ -64,8 +66,11 @@ def _model(
 
 
 @router.get("/models/{run_id}", response_model=ModelOut)
-def get_model(run_id: int, training: Training, settings: Config, cache: Cache) -> ModelOut:
+def get_model(
+    run_id: int, training: Training, settings: Config, cache: Cache, guard: Guarded
+) -> ModelOut:
     """What a model needs as input and what it gives back."""
+    guard.run(run_id, Action.READ)
     bundle = _model(settings, training, cache, run_id)
     run = training.get_internal(run_id) or {}
     path = model_path(settings, run_id)
@@ -83,9 +88,15 @@ def get_model(run_id: int, training: Training, settings: Config, cache: Cache) -
 
 @router.post("/models/{run_id}/predict", response_model=PredictOut)
 def predict(
-    run_id: int, body: PredictIn, training: Training, settings: Config, cache: Cache
+    run_id: int,
+    body: PredictIn,
+    training: Training,
+    settings: Config,
+    cache: Cache,
+    guard: Guarded,
 ) -> PredictOut:
     """Score a few rows sent as JSON. Larger tables go through ``predict-batch``."""
+    guard.run(run_id, Action.READ)
     if len(body.rows) > settings.predict_json_max_rows:
         raise ApiError(422, "training.too_many_rows", {"max": settings.predict_json_max_rows})
     bundle = _model(settings, training, cache, run_id)
@@ -113,8 +124,10 @@ def predict_batch(
     settings: Config,
     cache: Cache,
     who: CurrentUser,
+    guard: Guarded,
 ) -> BatchCreated:
     """Score a whole dataset version in the background and keep the result for download."""
+    guard.run(run_id, Action.EDIT)
     bundle = _model(settings, training, cache, run_id)
     version = _ready_version(datasets, body.dataset_id, body.version)
     have = {c["name"] for c in version["columns"]}
@@ -133,14 +146,18 @@ def predict_batch(
             "probabilities": body.probabilities,
         },
         created_by=who,
+        project_id=jobs.project_of_dataset(body.dataset_id),
     )
     return BatchCreated(job_id=job_id, dataset_id=body.dataset_id, version=version["version"])
 
 
 @router.get("/models/{run_id}/download")
-def download_model(run_id: int, training: Training, settings: Config) -> FileResponse:
+def download_model(
+    run_id: int, training: Training, settings: Config, guard: Guarded
+) -> FileResponse:
     """The model file itself, for use outside this tool. Only a file that matches its
     fingerprint is sent."""
+    guard.run(run_id, Action.READ)
     run = training.get_internal(run_id)
     if run is None:
         raise ApiError(404, "training.run_not_found", {"id": run_id})
@@ -158,8 +175,9 @@ def download_model(run_id: int, training: Training, settings: Config) -> FileRes
 
 
 @router.get("/predictions/{job_id}/download")
-def download_predictions(job_id: int, jobs: Jobs, settings: Config) -> FileResponse:
+def download_predictions(job_id: int, jobs: Jobs, settings: Config, guard: Guarded) -> FileResponse:
     """The table a finished ``batch_predict`` job wrote."""
+    guard.job(job_id, Action.READ)
     job: dict[str, Any] | None = jobs.get(job_id)
     if job is None or job["type"] != "batch_predict":
         raise ApiError(404, "job.not_found", {"id": job_id})

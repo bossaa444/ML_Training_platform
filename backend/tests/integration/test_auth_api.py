@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
+from conftest import project_of
 from mltp.auth.middleware import COOKIE, PUBLIC
 from mltp.jobs.service import JobService
 from mltp.jobs.worker import Worker
@@ -296,11 +297,12 @@ def test_guessing_many_names_from_one_address_is_stopped_too(user: TestClient) -
 # ---- more accounts ---------------------------------------------------------------------------
 
 
-def test_any_user_can_add_another_and_nobody_sees_a_password(user: TestClient) -> None:
+def test_an_admin_can_add_another_and_nobody_sees_a_password(user: TestClient) -> None:
     made = user.post("/api/users", json={"username": "malee", "password": PASSWORD})
     listed = user.get("/api/users")
 
     assert made.status_code == 201
+    assert made.json()["role"] == "member" and made.json()["disabled"] is False
     assert [u["username"] for u in listed.json()] == ["somchai", "malee"]
     assert "password" not in listed.text and "argon2" not in listed.text
     taken = user.post("/api/users", json={"username": "MALEE", "password": PASSWORD})
@@ -334,8 +336,17 @@ def test_changing_a_password_ends_every_login_of_that_account(
 def test_the_name_of_the_user_is_kept_with_what_they_start(
     user: TestClient, settings: Settings
 ) -> None:
-    user.post("/api/users", json={"username": "malee", "password": PASSWORD})
-    uploaded = user.post("/api/datasets/upload", params={"filename": "d.csv"}, content=CSV.encode())
+    malee = user.post("/api/users", json={"username": "malee", "password": PASSWORD}).json()
+    added = user.post(
+        f"/api/projects/{project_of(user)}/members",
+        json={"user_id": malee["id"], "role": "editor"},
+    )
+    assert added.status_code == 201
+    uploaded = user.post(
+        "/api/datasets/upload",
+        params={"filename": "d.csv", "project_id": project_of(user)},
+        content=CSV.encode(),
+    )
     assert uploaded.status_code == 202
     run_jobs(user, settings)
     user.post("/api/auth/logout")

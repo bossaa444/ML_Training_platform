@@ -10,6 +10,8 @@ from typing import Any, Literal
 
 from sqlalchemy import Engine, func, insert, select, update
 
+from mltp.connectors.tables import connectors
+from mltp.datasets.tables import datasets
 from mltp.jobs.tables import CANCELLED, FAILED, QUEUED, RUNNING, STATUSES, SUCCEEDED, jobs
 
 LOG_LIMIT = 64 * 1024  # characters kept per job; the oldest lines are dropped first
@@ -39,7 +41,13 @@ class JobService:
 
     # ---- create and read -------------------------------------------------------------
 
-    def enqueue(self, job_type: str, params: dict[str, Any], created_by: str | None = None) -> int:
+    def enqueue(
+        self,
+        job_type: str,
+        params: dict[str, Any],
+        created_by: str | None = None,
+        project_id: int | None = None,
+    ) -> int:
         now = self._now()
         stmt = insert(jobs).values(
             type=job_type,
@@ -49,6 +57,7 @@ class JobService:
             log="",
             cancel_requested=False,
             created_by=created_by,
+            project_id=project_id,
             created_at=now,
             updated_at=now,
             version=0,
@@ -64,10 +73,31 @@ class JobService:
             row = conn.execute(select(jobs).where(jobs.c.id == job_id)).mappings().first()
         return _record(row) if row else None
 
+    def project_of_dataset(self, dataset_id: int) -> int | None:
+        with self.engine.connect() as conn:
+            return conn.execute(
+                select(datasets.c.project_id).where(datasets.c.id == dataset_id)
+            ).scalar_one_or_none()
+
+    def project_of_connector(self, connector_id: int) -> int | None:
+        with self.engine.connect() as conn:
+            return conn.execute(
+                select(connectors.c.project_id).where(connectors.c.id == connector_id)
+            ).scalar_one_or_none()
+
     def list_jobs(
-        self, statuses: Sequence[str] | None = None, limit: int = 50, offset: int = 0
+        self,
+        statuses: Sequence[str] | None = None,
+        limit: int = 50,
+        offset: int = 0,
+        project_ids: set[int] | None = None,
     ) -> tuple[list[JobRecord], int]:
+        """``project_ids`` None means no filter; an empty set gives an empty page, no query."""
+        if project_ids is not None and not project_ids:
+            return [], 0
         where = [jobs.c.status.in_(list(statuses))] if statuses else []
+        if project_ids is not None:
+            where.append(jobs.c.project_id.in_(sorted(project_ids)))
         with self.engine.connect() as conn:
             total = conn.execute(select(func.count()).select_from(jobs).where(*where)).scalar_one()
             rows = (
@@ -83,12 +113,15 @@ class JobService:
             )
         return [_record(r) for r in rows], int(total)
 
-    def summary(self) -> dict[str, int]:
+    def summary(self, project_ids: set[int] | None = None) -> dict[str, int]:
         counts = dict.fromkeys(STATUSES, 0)
+        if project_ids is not None and not project_ids:
+            return counts
+        query = select(jobs.c.status, func.count()).group_by(jobs.c.status)
+        if project_ids is not None:
+            query = query.where(jobs.c.project_id.in_(sorted(project_ids)))
         with self.engine.connect() as conn:
-            for status, count in conn.execute(
-                select(jobs.c.status, func.count()).group_by(jobs.c.status)
-            ):
+            for status, count in conn.execute(query):
                 counts[status] = int(count)
         return counts
 

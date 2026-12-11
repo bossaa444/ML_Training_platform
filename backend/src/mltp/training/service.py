@@ -9,8 +9,9 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import Engine, case, func, insert, select, update
+from sqlalchemy import ColumnElement, Engine, case, func, insert, select, update
 
+from mltp.datasets.tables import datasets
 from mltp.jobs.tables import jobs
 from mltp.training.tables import (
     CANCELLED,
@@ -75,6 +76,7 @@ def _public_run(row: Any, with_report: bool) -> Record:
         "id": row["id"],
         "experiment_id": row["experiment_id"],
         "dataset_id": row["dataset_id"],
+        "project_id": row["project_id"],
         "dataset_version": row["dataset_version"],
         "status": status,
         "model_id": row["model_id"],
@@ -247,15 +249,16 @@ class TrainingService:
         return select(
             *columns,
             experiments.c.dataset_id.label("dataset_id"),
+            datasets.c.project_id.label("project_id"),
             jobs.c.status.label("job_status"),
             jobs.c.progress.label("job_progress"),
             jobs.c.stage.label("job_stage"),
             jobs.c.error_code.label("job_error_code"),
             jobs.c.error_detail.label("job_error_detail"),
         ).select_from(
-            runs.join(experiments, experiments.c.id == runs.c.experiment_id).outerjoin(
-                jobs, jobs.c.id == runs.c.job_id
-            )
+            runs.join(experiments, experiments.c.id == runs.c.experiment_id)
+            .join(datasets, datasets.c.id == experiments.c.dataset_id)
+            .outerjoin(jobs, jobs.c.id == runs.c.job_id)
         )
 
     def get_run(self, run_id: int) -> Record | None:
@@ -273,13 +276,19 @@ class TrainingService:
         model_id: str | None = None,
         sort: str = "created",
         descending: bool = True,
+        project_ids: set[int] | None = None,
     ) -> tuple[list[Record], int]:
         """Runs, filtered by experiment, status or model and sorted by time or by a metric.
 
         ``sort`` is ``created``, ``model`` or the name of a metric (see ``SORTABLE_METRICS``);
-        runs without that metric come last whichever way the sort goes.
+        runs without that metric come last whichever way the sort goes. ``project_ids`` None means
+        no filter; an empty set gives an empty page without a query.
         """
-        conditions = []
+        if project_ids is not None and not project_ids:
+            return [], 0
+        conditions: list[ColumnElement[bool]] = []
+        if project_ids is not None:
+            conditions.append(datasets.c.project_id.in_(sorted(project_ids)))
         if experiment_id is not None:
             conditions.append(runs.c.experiment_id == experiment_id)
         if status is not None:
@@ -297,7 +306,11 @@ class TrainingService:
         base = self._runs_query(False).where(*conditions)
         count = (
             select(func.count())
-            .select_from(runs.outerjoin(jobs, jobs.c.id == runs.c.job_id))
+            .select_from(
+                runs.join(experiments, experiments.c.id == runs.c.experiment_id)
+                .join(datasets, datasets.c.id == experiments.c.dataset_id)
+                .outerjoin(jobs, jobs.c.id == runs.c.job_id)
+            )
             .where(*conditions)
         )
 
@@ -315,14 +328,25 @@ class TrainingService:
             items = [_public_run(r, False) for r in rows.mappings().all()]
         return items, int(total)
 
-    def list_experiments(self, limit: int = 50, offset: int = 0) -> tuple[list[Record], int]:
+    def list_experiments(
+        self, limit: int = 50, offset: int = 0, project_ids: set[int] | None = None
+    ) -> tuple[list[Record], int]:
+        """``project_ids`` None means no filter; an empty set gives an empty page, no query."""
+        if project_ids is not None and not project_ids:
+            return [], 0
+        where = [] if project_ids is None else [datasets.c.project_id.in_(sorted(project_ids))]
+        joined = experiments.join(datasets, datasets.c.id == experiments.c.dataset_id)
         run_count = (
             select(func.count()).where(runs.c.experiment_id == experiments.c.id).scalar_subquery()
         )
         with self.engine.connect() as conn:
-            total = conn.execute(select(func.count()).select_from(experiments)).scalar_one()
+            total = conn.execute(
+                select(func.count()).select_from(joined).where(*where)
+            ).scalar_one()
             rows = conn.execute(
-                select(experiments, run_count.label("run_count"))
+                select(experiments, datasets.c.project_id, run_count.label("run_count"))
+                .select_from(joined)
+                .where(*where)
                 .order_by(experiments.c.id.desc())
                 .limit(limit)
                 .offset(offset)
@@ -335,7 +359,13 @@ class TrainingService:
     def get_experiment(self, experiment_id: int) -> Record | None:
         with self.engine.connect() as conn:
             row = (
-                conn.execute(select(experiments).where(experiments.c.id == experiment_id))
+                conn.execute(
+                    select(experiments, datasets.c.project_id)
+                    .select_from(
+                        experiments.join(datasets, datasets.c.id == experiments.c.dataset_id)
+                    )
+                    .where(experiments.c.id == experiment_id)
+                )
                 .mappings()
                 .first()
             )

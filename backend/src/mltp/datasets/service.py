@@ -89,6 +89,7 @@ class DatasetService:
         source_bytes: int,
         raw_path: str,
         encoding_choice: str,
+        project_id: int,
         created_by: str | None = None,
     ) -> tuple[int, int]:
         """Create a dataset and its first version. Returns (dataset_id, version_id)."""
@@ -96,7 +97,12 @@ class DatasetService:
         with self.engine.begin() as conn:
             dataset_id = _new_id(
                 conn.execute(
-                    insert(datasets).values(name=name[:255], created_by=created_by, created_at=now)
+                    insert(datasets).values(
+                        name=name[:255],
+                        created_by=created_by,
+                        created_at=now,
+                        project_id=project_id,
+                    )
                 ).inserted_primary_key
             )
             version_id = _new_id(
@@ -154,6 +160,7 @@ class DatasetService:
         dataset_id: int | None,
         name: str,
         label: str,
+        project_id: int,
         created_by: str | None = None,
     ) -> tuple[int, int, int]:
         """A version for data that arrives by a connector rather than an upload.
@@ -168,7 +175,10 @@ class DatasetService:
                 dataset_id = _new_id(
                     conn.execute(
                         insert(datasets).values(
-                            name=name[:255], created_by=created_by, created_at=now
+                            name=name[:255],
+                            created_by=created_by,
+                            created_at=now,
+                            project_id=project_id,
                         )
                     ).inserted_primary_key
                 )
@@ -194,8 +204,12 @@ class DatasetService:
             )
         return dataset_id, version_id, number
 
-    def list_recipes(self, limit: int = 100) -> list[Record]:
-        """Recipes that produced a version, newest first, for reusing on another dataset."""
+    def list_recipes(self, limit: int = 100, project_ids: set[int] | None = None) -> list[Record]:
+        """Recipes that produced a version, newest first, for reusing on another dataset.
+
+        ``project_ids`` None means no filter; an empty set gives an empty list, no query."""
+        if project_ids is not None and not project_ids:
+            return []
         stmt = (
             select(
                 datasets.c.id.label("dataset_id"),
@@ -211,6 +225,8 @@ class DatasetService:
             .order_by(dataset_versions.c.id.desc())
             .limit(limit)
         )
+        if project_ids is not None:
+            stmt = stmt.where(datasets.c.project_id.in_(sorted(project_ids)))
         with self.engine.connect() as conn:
             rows = conn.execute(stmt).mappings().all()
         return [{**r, "created_at": _aware(r["created_at"])} for r in rows]
@@ -367,12 +383,24 @@ class DatasetService:
             jobs.c.error_detail.label("job_error_detail"),
         ).select_from(dataset_versions.outerjoin(jobs, jobs.c.id == dataset_versions.c.job_id))
 
-    def list_datasets(self, limit: int = 50, offset: int = 0) -> tuple[list[Record], int]:
+    def list_datasets(
+        self, limit: int = 50, offset: int = 0, project_ids: set[int] | None = None
+    ) -> tuple[list[Record], int]:
+        """``project_ids`` None means no filter; an empty set gives an empty page, no query."""
+        if project_ids is not None and not project_ids:
+            return [], 0
+        where = [] if project_ids is None else [datasets.c.project_id.in_(sorted(project_ids))]
         with self.engine.connect() as conn:
-            total = conn.execute(select(func.count()).select_from(datasets)).scalar_one()
+            total = conn.execute(
+                select(func.count()).select_from(datasets).where(*where)
+            ).scalar_one()
             rows = (
                 conn.execute(
-                    select(datasets).order_by(datasets.c.id.desc()).limit(limit).offset(offset)
+                    select(datasets)
+                    .where(*where)
+                    .order_by(datasets.c.id.desc())
+                    .limit(limit)
+                    .offset(offset)
                 )
                 .mappings()
                 .all()
@@ -396,6 +424,7 @@ class DatasetService:
             {
                 "id": r["id"],
                 "name": r["name"],
+                "project_id": r["project_id"],
                 "created_by": r["created_by"],
                 "created_at": _aware(r["created_at"]),
                 "latest": latest.get(r["id"]),
@@ -423,6 +452,7 @@ class DatasetService:
         return {
             "id": row["id"],
             "name": row["name"],
+            "project_id": row["project_id"],
             "created_by": row["created_by"],
             "created_at": _aware(row["created_at"]),
             "versions": [_public_version(v) for v in versions],

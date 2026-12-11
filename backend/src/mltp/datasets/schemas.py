@@ -42,6 +42,7 @@ class VersionOut(BaseModel):
 
 class DatasetOut(BaseModel):
     id: int
+    project_id: int
     name: str
     created_by: str | None
     created_at: datetime
@@ -50,6 +51,7 @@ class DatasetOut(BaseModel):
 
 class DatasetDetail(BaseModel):
     id: int
+    project_id: int
     name: str
     created_by: str | None
     created_at: datetime

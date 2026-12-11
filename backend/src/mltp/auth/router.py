@@ -1,11 +1,19 @@
-from typing import Annotated, cast
+from typing import Annotated, Any, cast
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
 
+from mltp.access.policy import GlobalRole
 from mltp.auth.deps import Auth
 from mltp.auth.middleware import COOKIE, session_token
-from mltp.auth.schemas import Credentials, PasswordChange, StatusOut, UserOut
+from mltp.auth.schemas import (
+    Credentials,
+    PasswordChange,
+    StatusOut,
+    UserListItem,
+    UserOut,
+    UserUpdate,
+)
 from mltp.auth.service import AuthError
 from mltp.core.errors import ApiError
 from mltp.settings import Settings
@@ -18,6 +26,9 @@ STATUS = {
     "auth.setup_done": 409,
     "auth.username_taken": 409,
     "auth.wrong_password": 403,
+    "auth.forbidden": 403,
+    "users.last_admin": 409,
+    "users.not_found": 404,
 }
 
 
@@ -87,7 +98,7 @@ def setup(
     except AuthError as error:
         raise _refuse(error) from error
     _start(response, request, settings, token)
-    return UserOut(id=user["id"], username=user["username"])
+    return UserOut.model_validate(user)
 
 
 @router.post("/auth/login", response_model=UserOut)
@@ -143,18 +154,60 @@ def change_password(body: PasswordChange, request: Request, auth: Auth) -> Respo
     return response
 
 
-@router.get("/users", response_model=list[UserOut])
-def list_users(auth: Auth, settings: Config) -> list[UserOut]:
+def _caller(request: Request, auth: Auth) -> dict[str, Any]:
+    user = auth.user_for_token(session_token(request.scope.get("headers", [])))
+    if user is None:
+        raise ApiError(401, "auth.required")
+    return user
+
+
+def _require_admin(request: Request, auth: Auth, settings: Settings) -> None:
+    """Admin only. With login switched off everyone is treated as an admin."""
+    if not settings.auth_enabled:
+        return
+    if _caller(request, auth).get("role") != "admin":
+        raise ApiError(403, "auth.forbidden")
+
+
+@router.get("/users", response_model=list[UserListItem], response_model_exclude_none=True)
+def list_users(request: Request, auth: Auth, settings: Config) -> list[UserListItem]:
+    """Any logged-in user may list accounts (to pick project members). Only an admin sees
+    roles and dates."""
     _require_enabled(settings)
-    return [UserOut.model_validate(u) for u in auth.list_users()]
+    caller = _caller(request, auth)
+    if caller.get("role") == "admin":
+        return [UserListItem.model_validate(u) for u in auth.list_users()]
+    return [
+        UserListItem(id=u["id"], username=u["username"], disabled=u["disabled"])
+        for u in auth.list_users()
+    ]
 
 
 @router.post("/users", response_model=UserOut, status_code=201)
-def create_user(body: Credentials, auth: Auth, settings: Config) -> UserOut:
-    """Add an account. Everyone who can log in may add another, since all are equal."""
+def create_user(body: Credentials, request: Request, auth: Auth, settings: Config) -> UserOut:
+    """Add an account. Admin only."""
     _require_enabled(settings)
+    _require_admin(request, auth, settings)
     try:
-        user = auth.create_user(body.username, body.password)
+        user = auth.create_user(body.username, body.password, GlobalRole(body.role))
     except AuthError as error:
         raise _refuse(error) from error
-    return UserOut(id=user["id"], username=user["username"])
+    return UserOut.model_validate(user)
+
+
+@router.patch("/users/{user_id}", response_model=UserOut)
+def update_user(
+    user_id: int, body: UserUpdate, request: Request, auth: Auth, settings: Config
+) -> UserOut:
+    """Change an account's role or turn it off or on. Admin only."""
+    _require_enabled(settings)
+    _require_admin(request, auth, settings)
+    try:
+        user = auth.update_user(
+            user_id,
+            role=GlobalRole(body.role) if body.role is not None else None,
+            disabled=body.disabled,
+        )
+    except AuthError as error:
+        raise _refuse(error) from error
+    return UserOut.model_validate(user)
