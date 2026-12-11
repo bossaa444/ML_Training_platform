@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
+  import { canEdit } from '#lib/permissions.svelte.js';
   import { page } from '$app/state';
   import { resolve } from '$app/paths';
   import { listDatasets, type Dataset } from '#lib/api/datasets.js';
@@ -145,68 +146,76 @@
     </ul>
   </section>
 
-  <form
-    class="form"
-    onsubmit={(event) => {
-      event.preventDefault();
-      void start();
-    }}
-  >
-    <section aria-labelledby="h-data">
-      <h2 id="h-data">{t('predict.dataset')}</h2>
-      {#if options.length === 0}
-        <p class="muted">{t('predict.dataset.none')}</p>
-      {:else}
-        <label class="field">
-          <span class="sr-only">{t('predict.dataset')}</span>
-          <select bind:value={datasetId} disabled={running}>
-            <option value={null}>{t('predict.dataset.choose')}</option>
-            {#each options as { dataset, missing } (dataset.id)}
-              <option value={dataset.id} disabled={missing.length > 0}>
-                {dataset.name} · {formatCount(dataset.latest?.rows, tag)}
-                {missing.length > 0
-                  ? ` · ${t('predict.dataset.missing', { columns: missing.join(', ') })}`
-                  : ''}
-              </option>
-            {/each}
-          </select>
-        </label>
-      {/if}
-      <p class="muted measure">{t('predict.dataset.help')}</p>
-      <p><a href={resolve('/datasets')}>{t('nav.datasets')}</a></p>
-    </section>
-
-    <section aria-labelledby="h-format">
-      <h2 id="h-format">{t('predict.format')}</h2>
-      <div class="choices">
-        {#each ['csv', 'parquet'] as const as kind (kind)}
-          <label class="choice">
-            <input type="radio" name="format" value={kind} bind:group={format} disabled={running} />
-            <span>{t(`predict.format.${kind}`)}</span>
+  {#if canEdit()}
+    <form
+      class="form"
+      onsubmit={(event) => {
+        event.preventDefault();
+        void start();
+      }}
+    >
+      <section aria-labelledby="h-data">
+        <h2 id="h-data">{t('predict.dataset')}</h2>
+        {#if options.length === 0}
+          <p class="muted">{t('predict.dataset.none')}</p>
+        {:else}
+          <label class="field">
+            <span class="sr-only">{t('predict.dataset')}</span>
+            <select bind:value={datasetId} disabled={running}>
+              <option value={null}>{t('predict.dataset.choose')}</option>
+              {#each options as { dataset, missing } (dataset.id)}
+                <option value={dataset.id} disabled={missing.length > 0}>
+                  {dataset.name} · {formatCount(dataset.latest?.rows, tag)}
+                  {missing.length > 0
+                    ? ` · ${t('predict.dataset.missing', { columns: missing.join(', ') })}`
+                    : ''}
+                </option>
+              {/each}
+            </select>
           </label>
-        {/each}
-      </div>
-      {#if model.classes}
-        <label class="choice">
-          <input type="checkbox" bind:checked={probabilities} disabled={running} />
-          <span>{t('predict.probabilities')}</span>
-        </label>
+        {/if}
+        <p class="muted measure">{t('predict.dataset.help')}</p>
+        <p><a href={resolve('/datasets')}>{t('nav.datasets')}</a></p>
+      </section>
+
+      <section aria-labelledby="h-format">
+        <h2 id="h-format">{t('predict.format')}</h2>
+        <div class="choices">
+          {#each ['csv', 'parquet'] as const as kind (kind)}
+            <label class="choice">
+              <input
+                type="radio"
+                name="format"
+                value={kind}
+                bind:group={format}
+                disabled={running}
+              />
+              <span>{t(`predict.format.${kind}`)}</span>
+            </label>
+          {/each}
+        </div>
+        {#if model.classes}
+          <label class="choice">
+            <input type="checkbox" bind:checked={probabilities} disabled={running} />
+            <span>{t('predict.probabilities')}</span>
+          </label>
+        {/if}
+      </section>
+
+      {#if startError}
+        <p class="problem" role="alert">
+          <Icon name="alert" size={18} />
+          {startError}
+        </p>
       {/if}
-    </section>
 
-    {#if startError}
-      <p class="problem" role="alert">
-        <Icon name="alert" size={18} />
-        {startError}
-      </p>
-    {/if}
-
-    <div class="actions">
-      <button type="submit" class="btn btn-primary" disabled={!canStart}>
-        {starting ? t('predict.starting') : t('predict.start')}
-      </button>
-    </div>
-  </form>
+      <div class="actions">
+        <button type="submit" class="btn btn-primary" disabled={!canStart}>
+          {starting ? t('predict.starting') : t('predict.start')}
+        </button>
+      </div>
+    </form>
+  {/if}
 
   {#if job}
     <section class="result" aria-live="polite" aria-labelledby="h-result">
@@ -215,7 +224,9 @@
         <ProgressBar value={percent(job)} label={t('predict.running')} />
         <div class="foot">
           <span class="muted">{job.stage ? stageLabel(job.stage) : ''}</span>
-          <button type="button" class="btn" onclick={cancel}>{t('jobs.cancel')}</button>
+          {#if canEdit()}
+            <button type="button" class="btn" onclick={cancel}>{t('jobs.cancel')}</button>
+          {/if}
         </div>
       {:else if job.status === 'succeeded'}
         <h2 id="h-result">{t('predict.done', { rows: formatCount(rows, tag) })}</h2>

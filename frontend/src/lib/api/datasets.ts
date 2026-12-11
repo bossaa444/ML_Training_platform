@@ -170,10 +170,14 @@ export const getProfile = (id: number, version: number) =>
 export const startProfile = (id: number, version: number) =>
   request<ProfileState>(`/api/datasets/${id}/versions/${version}/profile`, { method: 'POST' });
 
-export const listDatasets = (limit = 50, offset = 0) =>
-  request<{ items: Dataset[]; total: number }>(`/api/datasets?limit=${limit}&offset=${offset}`);
+export const listDatasets = (limit = 50, offset = 0, projectId?: number | null) =>
+  request<{ items: Dataset[]; total: number }>(
+    `/api/datasets?limit=${limit}&offset=${offset}${projectId != null ? `&project_id=${projectId}` : ''}`
+  );
 
 export interface UploadOptions {
+  /** The project the dataset goes into. The server refuses an upload without it. */
+  projectId: number;
   encoding?: string;
   onProgress?: (loaded: number, total: number) => void;
   signal?: AbortSignal;
@@ -189,7 +193,7 @@ export const isAbort = (error: unknown) =>
  * so a multi-gigabyte file never sits in the page's memory. XMLHttpRequest is used because
  * `fetch` cannot report upload progress.
  */
-export function uploadCsv(file: File, options: UploadOptions = {}): Promise<UploadResult> {
+export function uploadCsv(file: File, options: UploadOptions): Promise<UploadResult> {
   return new Promise((resolve, reject) => {
     const { signal } = options;
     if (signal?.aborted) {
@@ -200,7 +204,8 @@ export function uploadCsv(file: File, options: UploadOptions = {}): Promise<Uplo
     const xhr = new XMLHttpRequest();
     const query = new URLSearchParams({
       filename: file.name,
-      encoding: options.encoding ?? 'auto'
+      encoding: options.encoding ?? 'auto',
+      project_id: String(options.projectId)
     });
     xhr.open('POST', `/api/datasets/upload?${query}`);
     xhr.setRequestHeader('Content-Type', 'text/csv');

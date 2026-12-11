@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { canEdit } from '#lib/permissions.svelte.js';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { resolve } from '$app/paths';
@@ -267,7 +268,7 @@
           </select>
         </label>
       {/if}
-      {#if isReady}
+      {#if isReady && canEdit()}
         <!-- The path comes from resolve(); only a query string is added to it. -->
         <!-- eslint-disable svelte/no-navigation-without-resolve -->
         <div class="head-actions">
@@ -490,10 +491,12 @@
                   : t('profile.failed')
                 : t('profile.none')}
             </p>
-            <button type="button" class="btn" disabled={starting} onclick={runProfile}>
-              <Icon name="refresh" size={16} />
-              {t('profile.run')}
-            </button>
+            {#if canEdit()}
+              <button type="button" class="btn" disabled={starting} onclick={runProfile}>
+                <Icon name="refresh" size={16} />
+                {t('profile.run')}
+              </button>
+            {/if}
             {#if profileFailed}
               <span class="fail" role="alert">{t('error.api.error')}</span>
             {/if}

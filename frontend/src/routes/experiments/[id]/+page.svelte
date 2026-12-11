@@ -1,5 +1,6 @@
 <script lang="ts">
   import { SvelteSet } from 'svelte/reactivity';
+  import { canEdit } from '#lib/permissions.svelte.js';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { resolve } from '$app/paths';
@@ -243,13 +244,15 @@
     {/if}
   </div>
 
-  <div class="danger-zone">
-    <ConfirmDelete
-      label={t('delete.experiment')}
-      warning={t('delete.experiment.confirm', { name: experiment.name })}
-      onconfirm={remove}
-    />
-  </div>
+  {#if canEdit()}
+    <div class="danger-zone">
+      <ConfirmDelete
+        label={t('delete.experiment')}
+        warning={t('delete.experiment.confirm', { name: experiment.name })}
+        onconfirm={remove}
+      />
+    </div>
+  {/if}
 {/if}
 
 <style>

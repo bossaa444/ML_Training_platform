@@ -203,11 +203,13 @@ export interface RunQuery {
   /** `created`, `model` or the name of a metric, such as `accuracy` */
   sort?: string;
   desc?: boolean;
+  projectId?: number | null;
 }
 
 export function listRuns(experimentId?: number, limit = 50, query: RunQuery = {}) {
   const params = new URLSearchParams({ limit: String(limit) });
   if (experimentId) params.set('experiment_id', String(experimentId));
+  if (query.projectId != null) params.set('project_id', String(query.projectId));
   if (query.status) params.set('status', query.status);
   if (query.model) params.set('model', query.model);
   if (query.sort) params.set('sort', query.sort);
@@ -215,8 +217,10 @@ export function listRuns(experimentId?: number, limit = 50, query: RunQuery = {}
   return request<{ items: Run[]; total: number }>(`/api/runs?${params}`);
 }
 
-export const listExperiments = (limit = 50) =>
-  request<{ items: Experiment[]; total: number }>(`/api/experiments?limit=${limit}`);
+export const listExperiments = (limit = 50, projectId?: number | null) =>
+  request<{ items: Experiment[]; total: number }>(
+    `/api/experiments?limit=${limit}${projectId != null ? `&project_id=${projectId}` : ''}`
+  );
 
 export const getExperiment = (id: number) => request<Experiment>(`/api/experiments/${id}`);
 

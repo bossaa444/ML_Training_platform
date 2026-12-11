@@ -1,8 +1,10 @@
 <script lang="ts">
   import { createConnector, type Connector, type ServerFile } from '#lib/api/connectors.js';
+  import { ApiError } from '#lib/api/client.js';
   import Icon from '#lib/components/Icon.svelte';
   import { describeError } from '#lib/errors.js';
   import { t } from '#lib/i18n/index.svelte.js';
+  import { projects } from '#lib/projects.svelte.js';
   import {
     buildInput,
     DIALECTS,
@@ -40,7 +42,8 @@
     saving = true;
     failure = null;
     try {
-      onsaved(await createConnector(buildInput($state.snapshot(form))));
+      if (projects.current === null) throw new ApiError(422, 'project.required');
+      onsaved(await createConnector(buildInput($state.snapshot(form)), projects.current));
     } catch (error) {
       failure = describeError(error);
     } finally {

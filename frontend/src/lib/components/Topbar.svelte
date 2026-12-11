@@ -6,6 +6,7 @@
   import { jobs } from '#lib/jobs.svelte.js';
   import { setTheme, theme } from '#lib/theme.svelte.js';
   import Icon from './Icon.svelte';
+  import ProjectSwitcher from './ProjectSwitcher.svelte';
 
   function onLocaleChange(event: Event) {
     const value = (event.currentTarget as HTMLSelectElement).value;
@@ -16,6 +17,9 @@
 </script>
 
 <header class="topbar">
+  <div class="left">
+    <ProjectSwitcher />
+  </div>
   <a class="jobs" href={resolve('/jobs')} data-active={jobs.running > 0}>
     <Icon name="jobs" size={18} />
     <span>{jobs.running > 0 ? t('jobs.running', { count: jobs.running }) : t('jobs.idle')}</span>
@@ -64,7 +68,15 @@
     border-bottom: 1px solid var(--c-line);
   }
 
+  .left {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    min-width: 0;
+  }
+
   .jobs {
+    margin-right: var(--s-4);
     display: inline-flex;
     align-items: center;
     gap: var(--s-2);

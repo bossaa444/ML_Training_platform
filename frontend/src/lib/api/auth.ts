@@ -1,8 +1,13 @@
 import { request } from './client';
 
+export type GlobalRole = 'admin' | 'member';
+
 export interface User {
   id: number;
   username: string;
+  /** Left out when the server lists users to a non-admin (only id, username, disabled). */
+  role?: GlobalRole;
+  disabled?: boolean;
   created_at: string | null;
   last_login_at: string | null;
 }
@@ -28,8 +33,14 @@ export const logout = () => request<void>('/api/auth/logout', post());
 export const changePassword = (current: string, next: string) =>
   request<void>('/api/auth/password', post({ current, new: next }));
 export const listUsers = () => request<User[]>('/api/users');
-export const createUser = (username: string, password: string) =>
-  request<User>('/api/users', post({ username, password }));
+export const createUser = (username: string, password: string, role?: GlobalRole) =>
+  request<User>('/api/users', post(role ? { username, password, role } : { username, password }));
+export const updateUser = (id: number, changes: { role?: GlobalRole; disabled?: boolean }) =>
+  request<User>(`/api/users/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(changes)
+  });
 
 export interface Stats {
   version: string;

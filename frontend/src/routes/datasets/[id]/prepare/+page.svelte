@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { canEdit } from '#lib/permissions.svelte.js';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
@@ -215,6 +216,8 @@
     <Icon name="alert" size={18} />
     {t('error.dataset.not_ready')}
   </p>
+{:else if !canEdit()}
+  <p class="muted" role="status">{t('project.readOnly')}</p>
 {:else}
   <header class="head">
     <div>

@@ -41,11 +41,14 @@ const post = (body?: unknown): RequestInit => ({
   body: body === undefined ? undefined : JSON.stringify(body)
 });
 
-export const listConnectors = () =>
-  request<{ items: Connector[]; total: number }>('/api/connectors?limit=200');
+export const listConnectors = (projectId?: number | null) =>
+  request<{ items: Connector[]; total: number }>(
+    `/api/connectors?limit=200${projectId != null ? `&project_id=${projectId}` : ''}`
+  );
 
-export const createConnector = (body: ConnectorInput) =>
-  request<Connector>('/api/connectors', post(body));
+/** A connector always belongs to a project, so `projectId` is required. */
+export const createConnector = (body: ConnectorInput, projectId: number) =>
+  request<Connector>('/api/connectors', post({ ...body, project_id: projectId }));
 
 export const deleteConnector = (id: number) =>
   request<void>(`/api/connectors/${id}`, { method: 'DELETE' });

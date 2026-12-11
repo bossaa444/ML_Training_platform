@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '#lib/api/client.js';
 import type { Dataset, Version } from '#lib/api/datasets.js';
 import { setLocale } from '#lib/i18n/index.svelte.js';
+import { projects } from '#lib/projects.svelte.js';
 import Page from './+page.svelte';
 
 const api = vi.hoisted(() => ({
@@ -62,6 +63,7 @@ const csv = (name: string) => new File(['a,b\n1,2\n'], name, { type: 'text/csv' 
 
 beforeEach(() => {
   vi.resetAllMocks();
+  projects.current = 1;
   jobsApi.followJob.mockReturnValue(() => {});
   jobsApi.getSummary.mockResolvedValue({
     queued: 0,
@@ -126,6 +128,7 @@ describe('Datasets page', () => {
     const [file, options] = api.uploadCsv.mock.calls[0];
     expect(file.name).toBe('thai.csv');
     expect(options.encoding).toBe('cp874');
+    expect(options.projectId).toBe(1);
     await waitFor(() => expect(api.listDatasets.mock.calls.length).toBeGreaterThan(1));
   });
 

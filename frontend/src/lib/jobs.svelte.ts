@@ -1,4 +1,5 @@
 import { getSummary } from '#lib/api/jobs.js';
+import { projects } from '#lib/projects.svelte.js';
 
 /** How many jobs are queued or running. Shown in the top bar on every page. */
 export const jobs = $state<{ running: number; queued: number; reachable: boolean }>({
@@ -11,7 +12,7 @@ const INTERVAL_MS = 5000;
 
 export async function refreshSummary(): Promise<void> {
   try {
-    const summary = await getSummary();
+    const summary = await getSummary(projects.current);
     jobs.running = summary.running;
     jobs.queued = summary.queued;
     jobs.reachable = true;

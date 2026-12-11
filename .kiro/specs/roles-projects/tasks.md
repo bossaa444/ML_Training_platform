@@ -129,33 +129,33 @@
 - [x] 7. Checkpoint
   - รัน ruff, mypy และ pytest ทั้งชุดให้ผ่าน ถามผู้ใช้ถ้ามีคำถาม
 
-- [ ] 8. Frontend
-  - [~] 8.1 สร้าง API client และ helper สิทธิ์
+- [x] 8. Frontend
+  - [x] 8.1 สร้าง API client และ helper สิทธิ์
     - `lib/api/projects.ts`, เพิ่ม `role` และ `updateUser` ใน `lib/api/auth.ts`
     - `lib/access.ts` มี `can()` ที่ใช้ตารางเดียวกับ `decide()`
     - _Requirements: 8.6, 8.7, 8.8_
-  - [~] 8.2 สร้าง state ของโปรเจค `lib/projects.svelte.ts`
+  - [x] 8.2 สร้าง state ของโปรเจค `lib/projects.svelte.ts`
     - `pickProject(remembered, visible)`, `load()`, `select()` และเก็บใน `localStorage` key `mltp.project`
     - _Requirements: 8.3, 8.4_
-  - [~] 8.3 สร้าง `ProjectSwitcher.svelte` และ `ProjectEmpty.svelte` แล้วใส่ใน `+layout.svelte`
+  - [x] 8.3 สร้าง `ProjectSwitcher.svelte` และ `ProjectEmpty.svelte` แล้วใส่ใน `+layout.svelte`
     - switcher แสดงโปรเจคที่มองเห็นพร้อม role, ปุ่มสร้างโปรเจค และลิงก์ตั้งค่าเมื่อจัดการได้
     - empty state เมื่อไม่มีโปรเจค
     - _Requirements: 8.1, 8.5_
-  - [~] 8.4 แก้หน้า list และฟอร์มให้ใช้โปรเจคที่เลือก
+  - [x] 8.4 แก้หน้า list และฟอร์มให้ใช้โปรเจคที่เลือก
     - `/`, `/datasets`, `/connectors`, `/experiments`, `/jobs` ส่ง `project_id` และโหลดใหม่เมื่อสลับ
     - ฟอร์มอัปโหลดและ `ConnectorForm` ส่ง `project_id`
     - ซ่อนปุ่ม Edit_Action (อัปโหลด, prepare, เทรน, ทำนาย batch, ยกเลิก, ลบ, สร้างและดึงข้อมูล connector) เมื่อเป็น viewer
     - _Requirements: 8.2, 8.6_
-  - [~] 8.5 สร้างหน้า `routes/projects/[id]/settings/+page.svelte`
+  - [x] 8.5 สร้างหน้า `routes/projects/[id]/settings/+page.svelte`
     - เปลี่ยนชื่อ, ลบด้วย `ConfirmDelete`, ตารางสมาชิกพร้อมเลือก role, เพิ่มจากรายชื่อบัญชี และเอาออก
     - _Requirements: 8.8_
-  - [~] 8.6 แก้ส่วนบัญชีใน `routes/system/+page.svelte`
+  - [x] 8.6 แก้ส่วนบัญชีใน `routes/system/+page.svelte`
     - แสดง role และสถานะ, เลือก role ตอนสร้าง, เปลี่ยน role, ปิดและเปิดใช้งาน เฉพาะ Admin
     - _Requirements: 8.7_
-  - [~] 8.7 เพิ่มข้อความใน `th.json`, `en.json`, `zh.json`
+  - [x] 8.7 เพิ่มข้อความใน `th.json`, `en.json`, `zh.json`
     - ข้อความหน้าจอใหม่ทั้งหมด และรหัส error `auth.forbidden`, `users.last_admin`, `users.not_found`, `project.name_taken`, `project.name_invalid`, `project.not_empty`, `project.already_member`, `project.last_owner`, `project.required`
     - _Requirements: 8.9, 8.10_
-  - [~] 8.8 เขียน vitest
+  - [x] 8.8 เขียน vitest
     - edge case ของ `pickProject` (จำไว้แล้วยังเห็น, จำไว้แต่หายไป, ไม่มีโปรเจค)
     - ตาราง `can()` ตรงกับตารางอ้างอิงเดียวกับ Property 1
     - ProjectSwitcher, empty state, การซ่อนปุ่มของ viewer, หน้า settings, ส่วนบัญชีใน System และการแสดงข้อความ error ใหม่

@@ -10,12 +10,12 @@ const ok: UploadResult = { dataset_id: 1, version_id: 1, job_id: 1 };
 function manual() {
   const calls: {
     file: File;
-    options: UploadOptions;
+    options: Omit<UploadOptions, 'projectId'>;
     resolve: (r: UploadResult) => void;
     reject: (e: unknown) => void;
   }[] = [];
   const upload = vi.fn(
-    (file: File, options: UploadOptions) =>
+    (file: File, options: Omit<UploadOptions, 'projectId'>) =>
       new Promise<UploadResult>((resolve, reject) => calls.push({ file, options, resolve, reject }))
   );
   return { calls, upload };

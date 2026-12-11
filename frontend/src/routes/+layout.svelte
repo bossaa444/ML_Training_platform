@@ -7,7 +7,10 @@
 
   import { onMount } from 'svelte';
   import favicon from '#lib/assets/favicon.svg';
+  import { page } from '$app/state';
   import LoginForm from '#lib/components/LoginForm.svelte';
+  import ProjectEmpty from '#lib/components/ProjectEmpty.svelte';
+  import { projects } from '#lib/projects.svelte.js';
   import Sidebar from '#lib/components/Sidebar.svelte';
   import Topbar from '#lib/components/Topbar.svelte';
   import { auth, refreshAuth, watchLogin } from '#lib/auth.svelte.js';
@@ -33,6 +36,26 @@
   $effect(() => {
     if (ready) return startSummaryPolling();
   });
+
+  // the project list is fetched once someone is in, and forgotten when they log out
+  $effect(() => {
+    if (ready) void loadProjects();
+    else projects.reset();
+  });
+
+  let projectsFailed = $state(false);
+  async function loadProjects() {
+    projectsFailed = false;
+    try {
+      await projects.load();
+    } catch {
+      projectsFailed = true;
+    }
+  }
+
+  // pages that do not belong to a project still open when there is none
+  const needsProject = $derived(!/^\/(system|projects|design)(\/|$)/.test(page.route.id ?? ''));
+  const noProject = $derived(projects.loaded && projects.current === null && needsProject);
 </script>
 
 <svelte:head>
@@ -48,7 +71,20 @@
     <div class="column">
       <Topbar />
       <main id="content" tabindex="-1">
-        {@render children()}
+        {#if needsProject && !projects.loaded}
+          {#if projectsFailed}
+            <p role="alert">{t('project.loadError')}</p>
+            <button type="button" class="btn" onclick={() => loadProjects()}>
+              {t('api.retry')}
+            </button>
+          {:else}
+            <p class="wait" role="status">{t('project.loading')}</p>
+          {/if}
+        {:else if noProject}
+          <ProjectEmpty />
+        {:else}
+          {@render children()}
+        {/if}
       </main>
     </div>
   </div>

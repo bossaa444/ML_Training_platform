@@ -47,7 +47,7 @@ const file = new File(['a,b\n1,2\n'], 'weld results.csv');
 
 describe('uploadCsv', () => {
   it('posts the file itself as the body, with its name and encoding in the query', () => {
-    void uploadCsv(file, { encoding: 'cp874' });
+    void uploadCsv(file, { encoding: 'cp874', projectId: 1 });
 
     const xhr = FakeXHR.last;
     expect(xhr.method).toBe('POST');
@@ -55,18 +55,19 @@ describe('uploadCsv', () => {
     expect(url.pathname).toBe('/api/datasets/upload');
     expect(url.searchParams.get('filename')).toBe('weld results.csv');
     expect(url.searchParams.get('encoding')).toBe('cp874');
+    expect(url.searchParams.get('project_id')).toBe('1');
     expect(xhr.body).toBe(file); // the File, not a copy read into memory
     expect(xhr.headers['Content-Type']).toBe('text/csv');
   });
 
   it('defaults to automatic encoding', () => {
-    void uploadCsv(file);
+    void uploadCsv(file, { projectId: 1 });
 
     expect(new URL(FakeXHR.last.url, 'http://x').searchParams.get('encoding')).toBe('auto');
   });
 
   it('passes through Thai file names unharmed', () => {
-    void uploadCsv(new File(['x'], 'ข้อมูลเครื่องจักร.csv'));
+    void uploadCsv(new File(['x'], 'ข้อมูลเครื่องจักร.csv'), { projectId: 1 });
 
     expect(new URL(FakeXHR.last.url, 'http://x').searchParams.get('filename')).toBe(
       'ข้อมูลเครื่องจักร.csv'
@@ -75,7 +76,7 @@ describe('uploadCsv', () => {
 
   it('reports progress', () => {
     const seen: [number, number][] = [];
-    void uploadCsv(file, { onProgress: (l, t) => seen.push([l, t]) });
+    void uploadCsv(file, { projectId: 1, onProgress: (l, t) => seen.push([l, t]) });
 
     FakeXHR.last.upload.onprogress?.({ lengthComputable: true, loaded: 5, total: 20 });
     FakeXHR.last.upload.onprogress?.({ lengthComputable: false, loaded: 9, total: 0 });
@@ -84,7 +85,7 @@ describe('uploadCsv', () => {
   });
 
   it('resolves with the ids the server returns', async () => {
-    const promise = uploadCsv(file);
+    const promise = uploadCsv(file, { projectId: 1 });
 
     FakeXHR.last.respond(202, { dataset_id: 3, version_id: 4, job_id: 5 });
 
@@ -92,7 +93,7 @@ describe('uploadCsv', () => {
   });
 
   it('turns an error response into an ApiError with its code and params', async () => {
-    const promise = uploadCsv(file);
+    const promise = uploadCsv(file, { projectId: 1 });
 
     FakeXHR.last.respond(413, { code: 'dataset.too_large', params: { limit_bytes: 100 } });
 
@@ -106,7 +107,7 @@ describe('uploadCsv', () => {
   });
 
   it('uses a generic code when the error body is not JSON', async () => {
-    const promise = uploadCsv(file);
+    const promise = uploadCsv(file, { projectId: 1 });
 
     FakeXHR.last.respond(502, '<html>Bad Gateway</html>');
 
@@ -114,7 +115,7 @@ describe('uploadCsv', () => {
   });
 
   it('reports an unreachable server as a code', async () => {
-    const promise = uploadCsv(file);
+    const promise = uploadCsv(file, { projectId: 1 });
 
     FakeXHR.last.onerror?.();
 
@@ -123,7 +124,7 @@ describe('uploadCsv', () => {
 
   it('aborts the request when the signal fires and rejects as an abort', async () => {
     const controller = new AbortController();
-    const promise = uploadCsv(file, { signal: controller.signal });
+    const promise = uploadCsv(file, { projectId: 1, signal: controller.signal });
 
     controller.abort();
 
@@ -136,7 +137,9 @@ describe('uploadCsv', () => {
     const controller = new AbortController();
     controller.abort();
 
-    const error = await uploadCsv(file, { signal: controller.signal }).catch((e: unknown) => e);
+    const error = await uploadCsv(file, { projectId: 1, signal: controller.signal }).catch(
+      (e: unknown) => e
+    );
 
     expect(isAbort(error)).toBe(true);
   });

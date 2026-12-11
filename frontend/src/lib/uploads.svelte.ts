@@ -14,7 +14,7 @@ export interface UploadItem {
 }
 
 interface Deps {
-  upload: (file: File, options: UploadOptions) => Promise<UploadResult>;
+  upload: (file: File, options: Omit<UploadOptions, 'projectId'>) => Promise<UploadResult>;
   onUploaded: () => void;
 }
 

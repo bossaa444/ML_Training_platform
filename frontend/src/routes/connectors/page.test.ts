@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '#lib/api/client.js';
 import type { Connector } from '#lib/api/connectors.js';
 import { setLocale } from '#lib/i18n/index.svelte.js';
+import { projects } from '#lib/projects.svelte.js';
 import Page from './+page.svelte';
 
 const api = vi.hoisted(() => ({
@@ -33,6 +34,7 @@ const connector = (overrides: Partial<Connector> = {}): Connector => ({
 beforeEach(() => {
   vi.resetAllMocks();
   setLocale('en');
+  projects.current = 1;
   api.listConnectors.mockResolvedValue({ total: 0, items: [] });
   api.listServerFiles.mockResolvedValue([
     { root: 0, path: 'shop.db', bytes: 10 },
@@ -82,12 +84,15 @@ describe('Connectors page', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Save the connection' }));
 
     await waitFor(() => expect(api.createConnector).toHaveBeenCalledTimes(1));
-    expect(api.createConnector).toHaveBeenCalledWith({
-      name: 'orders',
-      kind: 'database',
-      config: { dialect: 'sqlite', root: 0, database: 'shop.db', query: 'SELECT 1' },
-      secret: {}
-    });
+    expect(api.createConnector).toHaveBeenCalledWith(
+      {
+        name: 'orders',
+        kind: 'database',
+        config: { dialect: 'sqlite', root: 0, database: 'shop.db', query: 'SELECT 1' },
+        secret: {}
+      },
+      1
+    );
     expect(await screen.findByRole('heading', { name: 'orders' })).toBeInTheDocument();
   });
 

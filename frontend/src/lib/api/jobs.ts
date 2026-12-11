@@ -33,15 +33,19 @@ export interface JobSummary {
 
 export const ACTIVE: readonly JobStatus[] = ['queued', 'running'];
 
-export function listJobs(options: { status?: JobStatus[]; limit?: number } = {}) {
+export function listJobs(
+  options: { status?: JobStatus[]; limit?: number; projectId?: number | null } = {}
+) {
   const query = new URLSearchParams();
+  if (options.projectId != null) query.set('project_id', String(options.projectId));
   for (const s of options.status ?? []) query.append('status', s);
   if (options.limit) query.set('limit', String(options.limit));
   const suffix = query.size ? `?${query}` : '';
   return request<{ items: Job[]; total: number }>(`/api/jobs${suffix}`);
 }
 
-export const getSummary = () => request<JobSummary>('/api/jobs/summary');
+export const getSummary = (projectId?: number | null) =>
+  request<JobSummary>(`/api/jobs/summary${projectId != null ? `?project_id=${projectId}` : ''}`);
 
 export const createJob = (type: string, params: Record<string, unknown> = {}) =>
   request<Job>('/api/jobs', {

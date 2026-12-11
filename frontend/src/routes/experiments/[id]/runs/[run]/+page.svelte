@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { canEdit } from '#lib/permissions.svelte.js';
   import { page } from '$app/state';
   import { resolve } from '$app/paths';
   import { getDataset } from '#lib/api/datasets.js';
@@ -242,9 +243,11 @@
       <ProgressBar value={queued ? 0 : progress} label={t('run.running')} />
       <div class="live-foot">
         <span class="muted">{stage ? stageLabel(stage) : ''}</span>
-        <button type="button" class="btn" onclick={cancel} disabled={cancelling}>
-          {cancelling ? t('jobs.cancelling') : t('jobs.cancel')}
-        </button>
+        {#if canEdit()}
+          <button type="button" class="btn" onclick={cancel} disabled={cancelling}>
+            {cancelling ? t('jobs.cancelling') : t('jobs.cancel')}
+          </button>
+        {/if}
       </div>
       <h3>{t('run.log')}</h3>
       <!-- a scrolling log must be reachable with the keyboard -->
@@ -475,7 +478,7 @@
       </dl>
     {/if}
 
-    {#if !active}
+    {#if !active && canEdit()}
       <div class="danger-zone">
         <ConfirmDelete
           label={t('delete.run')}

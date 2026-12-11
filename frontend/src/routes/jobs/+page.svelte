@@ -1,6 +1,8 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
+  import { canEdit } from '#lib/permissions.svelte.js';
+  import { projects } from '#lib/projects.svelte.js';
   import { ApiError, cancelJob, createJob, followJob, listJobs, type Job } from '#lib/api/jobs.js';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import Icon from '#lib/components/Icon.svelte';
@@ -31,7 +33,7 @@
 
   async function load() {
     try {
-      const page = await listJobs({ limit });
+      const page = await listJobs({ limit, projectId: projects.current });
       items = page.items;
       total = page.total;
       loadFailed = false;
@@ -100,8 +102,13 @@
     );
   });
 
+  // load again whenever another project is picked
+  $effect(() => {
+    void projects.current;
+    untrack(() => void load());
+  });
+
   onMount(() => {
-    void load();
     const poll = setInterval(() => {
       now = Date.now();
       if (anyActive && !document.hidden) void load();
@@ -132,16 +139,18 @@
       <Icon name="refresh" size={18} />
       {t('jobs.refresh')}
     </button>
-    <button
-      type="button"
-      class="btn btn-primary"
-      onclick={runTest}
-      disabled={creating}
-      aria-busy={creating}
-      title={t('jobs.runTest.help')}
-    >
-      {t('jobs.runTest')}
-    </button>
+    {#if canEdit()}
+      <button
+        type="button"
+        class="btn btn-primary"
+        onclick={runTest}
+        disabled={creating}
+        aria-busy={creating}
+        title={t('jobs.runTest.help')}
+      >
+        {t('jobs.runTest')}
+      </button>
+    {/if}
   </div>
 </div>
 
@@ -209,7 +218,7 @@
               </td>
               <td class="num">{elapsed(job)}</td>
               <td class="num">
-                {#if isActive(job)}
+                {#if isActive(job) && canEdit()}
                   <button
                     type="button"
                     class="btn small"

@@ -1,7 +1,14 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { resolve } from '$app/paths';
-  import { ENCODINGS, listDatasets, uploadCsv, type Dataset } from '#lib/api/datasets.js';
+  import { ApiError } from '#lib/api/client.js';
+  import {
+    ENCODINGS,
+    listDatasets,
+    uploadCsv,
+    type Dataset,
+    type UploadOptions
+  } from '#lib/api/datasets.js';
   import { cancelJob } from '#lib/api/jobs.js';
   import DatasetStatus from '#lib/components/DatasetStatus.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
@@ -12,6 +19,8 @@
   import { formatBytes, formatCount, formatWhen } from '#lib/format.js';
   import { localeTag, t } from '#lib/i18n/index.svelte.js';
   import { refreshSummary } from '#lib/jobs.svelte.js';
+  import { canEdit } from '#lib/permissions.svelte.js';
+  import { projects } from '#lib/projects.svelte.js';
   import { percent } from '#lib/jobs-format.js';
   import { UploadQueue } from '#lib/uploads.svelte.js';
 
@@ -29,13 +38,18 @@
   let dragging = $state(false);
   let dragDepth = 0;
 
-  const queue = new UploadQueue({ upload: uploadCsv, onUploaded: () => void load() });
+  /** The server refuses an upload that names no project. */
+  const uploadInProject = (file: File, options: Omit<UploadOptions, 'projectId'>) => {
+    if (projects.current === null) return Promise.reject(new ApiError(422, 'project.required'));
+    return uploadCsv(file, { ...options, projectId: projects.current });
+  };
+  const queue = new UploadQueue({ upload: uploadInProject, onUploaded: () => void load() });
 
   const processing = $derived(items.filter((d) => d.latest?.status === 'processing'));
 
   async function load() {
     try {
-      const page = await listDatasets(limit);
+      const page = await listDatasets(limit, 0, projects.current);
       items = page.items;
       total = page.total;
       loadFailed = false;
@@ -66,7 +80,8 @@
     input.value = ''; // so choosing the same file again still fires
   }
 
-  const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes('Files') ?? false;
+  const hasFiles = (event: DragEvent) =>
+    canEdit() && (event.dataTransfer?.types.includes('Files') ?? false);
 
   function onDragEnter(event: DragEvent) {
     if (!hasFiles(event)) return;
@@ -92,8 +107,13 @@
     queue.add(Array.from(event.dataTransfer?.files ?? []), encoding);
   }
 
+  // load again whenever another project is picked
+  $effect(() => {
+    void projects.current;
+    untrack(() => void load());
+  });
+
   onMount(() => {
-    void load();
     const poll = setInterval(() => {
       if (processing.length > 0 && !document.hidden) void load();
     }, POLL_MS);
@@ -117,34 +137,38 @@
       <p class="muted">{t('datasets.total', { count: total })}</p>
     {/if}
   </div>
-  <div class="actions">
-    <input
-      bind:this={fileInput}
-      type="file"
-      accept=".csv,text/csv"
-      multiple
-      hidden
-      onchange={choose}
-    />
-    <button type="button" class="btn btn-primary" onclick={() => fileInput?.click()}>
-      <Icon name="upload" size={18} />
-      {t('datasets.upload')}
-    </button>
-  </div>
+  {#if canEdit()}
+    <div class="actions">
+      <input
+        bind:this={fileInput}
+        type="file"
+        accept=".csv,text/csv"
+        multiple
+        hidden
+        onchange={choose}
+      />
+      <button type="button" class="btn btn-primary" onclick={() => fileInput?.click()}>
+        <Icon name="upload" size={18} />
+        {t('datasets.upload')}
+      </button>
+    </div>
+  {/if}
 </div>
 
-<details class="options">
-  <summary>{t('datasets.options')}</summary>
-  <label>
-    <span>{t('datasets.encoding')}</span>
-    <select bind:value={encoding}>
-      {#each ENCODINGS as code (code)}
-        <option value={code}>{t(`datasets.encoding.${code}`)}</option>
-      {/each}
-    </select>
-  </label>
-  <p class="muted measure">{t('datasets.encoding.help')}</p>
-</details>
+{#if canEdit()}
+  <details class="options">
+    <summary>{t('datasets.options')}</summary>
+    <label>
+      <span>{t('datasets.encoding')}</span>
+      <select bind:value={encoding}>
+        {#each ENCODINGS as code (code)}
+          <option value={code}>{t(`datasets.encoding.${code}`)}</option>
+        {/each}
+      </select>
+    </label>
+    <p class="muted measure">{t('datasets.encoding.help')}</p>
+  </details>
+{/if}
 
 {#if actionError}
   <p class="problem" role="alert">
@@ -307,9 +331,11 @@
                       ? stageLabel(job.stage)
                       : t('jobs.status.running')}
                 </span>
-                <button type="button" class="btn small" onclick={() => cancelImport(job.id)}>
-                  {t('jobs.cancel')}
-                </button>
+                {#if canEdit()}
+                  <button type="button" class="btn small" onclick={() => cancelImport(job.id)}>
+                    {t('jobs.cancel')}
+                  </button>
+                {/if}
               </div>
             {/if}
           </li>

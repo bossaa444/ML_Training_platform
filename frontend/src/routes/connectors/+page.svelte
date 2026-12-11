@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
+  import { canEdit } from '#lib/permissions.svelte.js';
+  import { projects } from '#lib/projects.svelte.js';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import { resolve } from '$app/paths';
   import {
@@ -35,7 +37,7 @@
 
   async function load() {
     try {
-      const result = await listConnectors();
+      const result = await listConnectors(projects.current);
       items = result.items;
       total = result.total;
       loadFailed = false;
@@ -47,8 +49,13 @@
     }
   }
 
+  // load again whenever another project is picked
+  $effect(() => {
+    void projects.current;
+    untrack(() => void load());
+  });
+
   onMount(() => {
-    void load();
     void listServerFiles()
       .then((list) => (files = list))
       .catch(() => {});
@@ -105,7 +112,7 @@
       <p class="muted">{t('connectors.total', { count: formatCount(total, tag) })}</p>
     {/if}
   </div>
-  {#if !adding}
+  {#if !adding && canEdit()}
     <button type="button" class="btn btn-primary" onclick={() => (adding = true)}>
       <Icon name="plus" size={18} />
       {t('connectors.new')}
@@ -113,7 +120,7 @@
   {/if}
 </div>
 
-{#if adding}
+{#if adding && canEdit()}
   <ConnectorForm {files} onsaved={saved} oncancel={() => (adding = false)} />
 {/if}
 
@@ -162,36 +169,38 @@
             {/if}
           </div>
           <div class="actions">
-            <button
-              type="button"
-              class="btn"
-              disabled={busy.has(connector.id)}
-              onclick={() => test(connector)}
-            >
-              {busy.has(connector.id) && !started.has(connector.id)
-                ? t('connectors.testing')
-                : t('connectors.test')}
-            </button>
-            <button
-              type="button"
-              class="btn btn-primary"
-              disabled={busy.has(connector.id)}
-              onclick={() => fetchData(connector)}
-            >
-              {connector.last_fetched_at ? t('connectors.refresh') : t('connectors.fetch')}
-            </button>
-            {#if confirming === connector.id}
-              <button type="button" class="btn danger" onclick={() => remove(connector)}>
-                {t('connectors.delete.yes')}
+            {#if canEdit()}
+              <button
+                type="button"
+                class="btn"
+                disabled={busy.has(connector.id)}
+                onclick={() => test(connector)}
+              >
+                {busy.has(connector.id) && !started.has(connector.id)
+                  ? t('connectors.testing')
+                  : t('connectors.test')}
               </button>
-              <button type="button" class="btn" onclick={() => (confirming = null)}>
-                {t('jobs.cancel')}
+              <button
+                type="button"
+                class="btn btn-primary"
+                disabled={busy.has(connector.id)}
+                onclick={() => fetchData(connector)}
+              >
+                {connector.last_fetched_at ? t('connectors.refresh') : t('connectors.fetch')}
               </button>
-            {:else}
-              <button type="button" class="btn" onclick={() => (confirming = connector.id)}>
-                <Icon name="trash" size={16} />
-                {t('connectors.delete')}
-              </button>
+              {#if confirming === connector.id}
+                <button type="button" class="btn danger" onclick={() => remove(connector)}>
+                  {t('connectors.delete.yes')}
+                </button>
+                <button type="button" class="btn" onclick={() => (confirming = null)}>
+                  {t('jobs.cancel')}
+                </button>
+              {:else}
+                <button type="button" class="btn" onclick={() => (confirming = connector.id)}>
+                  <Icon name="trash" size={16} />
+                  {t('connectors.delete')}
+                </button>
+              {/if}
             {/if}
           </div>
         </div>

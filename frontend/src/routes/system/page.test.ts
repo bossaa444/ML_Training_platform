@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '#lib/api/client.js';
 import type { Stats } from '#lib/api/auth.js';
@@ -10,6 +10,7 @@ const api = vi.hoisted(() => ({
   getStats: vi.fn(),
   listUsers: vi.fn(),
   createUser: vi.fn(),
+  updateUser: vi.fn(),
   changePassword: vi.fn(),
   getAuthStatus: vi.fn()
 }));
@@ -123,5 +124,102 @@ describe('System page', () => {
     await fireEvent.click(inside.querySelector('button') as HTMLElement);
 
     expect(await screen.findByText('That user name is already used.')).toBeInTheDocument();
+  });
+
+  describe('accounts for an admin', () => {
+    const person = (id: number, username: string, extra = {}) => ({
+      id,
+      username,
+      role: 'member' as const,
+      disabled: false,
+      created_at: null,
+      last_login_at: null,
+      ...extra
+    });
+
+    beforeEach(() => {
+      auth.phase = 'in';
+      auth.user = person(1, 'somchai', { role: 'admin' });
+      api.listUsers.mockResolvedValue([
+        person(1, 'somchai', { role: 'admin' }),
+        person(2, 'malee'),
+        person(3, 'ploy', { disabled: true })
+      ]);
+    });
+
+    it('shows the role and status of every account', async () => {
+      render(Page);
+
+      const malee = (await screen.findByText('malee')).closest('li') as HTMLElement;
+      expect(malee).toHaveTextContent('Member');
+      expect(malee).toHaveTextContent('Active');
+      const ploy = screen.getByText('ploy').closest('li') as HTMLElement;
+      expect(ploy).toHaveTextContent('Disabled');
+      expect(screen.getByText('somchai').closest('li')).toHaveTextContent('Admin');
+    });
+
+    it('makes a member an admin and disables or enables an account', async () => {
+      api.updateUser.mockResolvedValue(person(2, 'malee'));
+      render(Page);
+      const malee = (await screen.findByText('malee')).closest('li') as HTMLElement;
+
+      await fireEvent.click(within(malee).getByRole('button', { name: 'Make admin' }));
+      await waitFor(() => expect(api.updateUser).toHaveBeenCalledWith(2, { role: 'admin' }));
+      await fireEvent.click(within(malee).getByRole('button', { name: 'Disable' }));
+      await waitFor(() => expect(api.updateUser).toHaveBeenCalledWith(2, { disabled: true }));
+      const ploy = screen.getByText('ploy').closest('li') as HTMLElement;
+      await fireEvent.click(within(ploy).getByRole('button', { name: 'Enable' }));
+      await waitFor(() => expect(api.updateUser).toHaveBeenCalledWith(3, { disabled: false }));
+      const root = screen.getByText('somchai').closest('li') as HTMLElement;
+      await fireEvent.click(within(root).getByRole('button', { name: 'Make member' }));
+      await waitFor(() => expect(api.updateUser).toHaveBeenCalledWith(1, { role: 'member' }));
+    });
+
+    it('says why the last admin cannot be changed', async () => {
+      api.updateUser.mockRejectedValue(new ApiError(409, 'users.last_admin', {}));
+      render(Page);
+      const root = (await screen.findByText('somchai')).closest('li') as HTMLElement;
+
+      await fireEvent.click(within(root).getByRole('button', { name: 'Make member' }));
+
+      expect(
+        await screen.findByText('There must be at least one active admin.')
+      ).toBeInTheDocument();
+    });
+
+    it('creates an account with the chosen role', async () => {
+      api.createUser.mockResolvedValue(person(4, 'ann', { role: 'admin' }));
+      render(Page);
+      const heading = await screen.findByRole('heading', { name: 'Add an account', level: 3 });
+      const form = heading.closest('form') as HTMLElement;
+      await fireEvent.input(form.querySelector('input[type=text]') as HTMLElement, {
+        target: { value: 'ann' }
+      });
+      await fireEvent.input(form.querySelector('input[type=password]') as HTMLElement, {
+        target: { value: 'long-enough-pass' }
+      });
+      await fireEvent.change(within(form).getByRole('combobox'), { target: { value: 'admin' } });
+
+      await fireEvent.click(form.querySelector('button') as HTMLElement);
+
+      await waitFor(() =>
+        expect(api.createUser).toHaveBeenCalledWith('ann', 'long-enough-pass', 'admin')
+      );
+    });
+  });
+
+  it('shows a member no role controls', async () => {
+    auth.phase = 'in';
+    auth.user = { id: 2, username: 'malee', role: 'member', created_at: null, last_login_at: null };
+    api.listUsers.mockResolvedValue([
+      { id: 1, username: 'somchai', created_at: null, last_login_at: null },
+      { id: 2, username: 'malee', created_at: null, last_login_at: null }
+    ]);
+    render(Page);
+
+    expect(await screen.findByText('somchai')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Make admin' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Disable' })).toBeNull();
+    expect(screen.queryByText('Role of the new account')).toBeNull();
   });
 });

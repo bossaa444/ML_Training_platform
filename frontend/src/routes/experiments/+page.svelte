@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { untrack } from 'svelte';
   import { resolve } from '$app/paths';
+  import { projects } from '#lib/projects.svelte.js';
   import { listExperiments, type Experiment } from '#lib/api/training.js';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import Icon from '#lib/components/Icon.svelte';
@@ -16,7 +17,7 @@
 
   async function load() {
     try {
-      const result = await listExperiments();
+      const result = await listExperiments(50, projects.current);
       items = result.items;
       total = result.total;
       loadFailed = false;
@@ -27,7 +28,11 @@
     }
   }
 
-  onMount(() => void load());
+  // load again whenever another project is picked
+  $effect(() => {
+    void projects.current;
+    untrack(() => void load());
+  });
 </script>
 
 <h1>{t('nav.experiments')}</h1>
