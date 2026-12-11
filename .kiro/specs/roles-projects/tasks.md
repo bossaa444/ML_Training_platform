@@ -84,7 +84,7 @@
 - [x] 5. Checkpoint
   - รัน ruff, mypy และ pytest ทั้งชุดให้ผ่าน ถามผู้ใช้ถ้ามีคำถาม
 
-- [ ] 6. ตรวจสิทธิ์ทุก router
+- [x] 6. ตรวจสิทธิ์ทุก router
   - [x] 6.1 สร้าง `mltp/access/guard.py`
     - `Guard.project/dataset/experiment/run/connector/job` หา `project_id` ด้วย query เดียว ใช้ `decide()` แล้ว raise 404 ด้วยรหัสเดิมของ resource หรือ 403 `auth.forbidden`
     - _Requirements: 5.2, 6.5, 6.6_
@@ -116,17 +116,17 @@
     - เพิ่ม fixture `project` ใน `tests/conftest.py` แล้วแก้ test ที่สร้าง dataset, connector หรือ job
     - ตรวจว่า login ปิดแล้วยังเก็บ `project_id` และทำได้ทุกอย่าง
     - _Requirements: 7.1, 7.2_
-  - [~] 6.8 เขียน property test ว่ารายการแสดงเฉพาะโปรเจคที่มองเห็น
+  - [x] 6.8 เขียน property test ว่ารายการแสดงเฉพาะโปรเจคที่มองเห็น
     - สุ่มผู้ใช้, โปรเจค, สมาชิกภาพ และ resource แล้วเทียบผลของ list endpoint ทุกตัวและ job summary กับการกรองในหน่วยความจำ
     - **Property 6: รายการแสดงเฉพาะโปรเจคที่มองเห็น**
     - **Validates: Requirements 3.6, 6.7, 6.8, 6.9**
-  - [~] 6.9 เขียน integration test ตาราง endpoint × role
+  - [x] 6.9 เขียน integration test ตาราง endpoint × role
     - ผู้ใช้สี่คน (owner, editor, viewer, คนนอก) เรียกทุก endpoint ในตาราง "การจับคู่ endpoint กับ action" ของ design ตรวจ status และรหัส
     - ตรวจว่าคนนอกได้รหัส not-found เดียวกับ id ที่ไม่มีอยู่จริง
     - job ต่อเนื่องที่ worker สร้างอยู่ในโปรเจคเดียวกับ job แรก
     - _Requirements: 5.3, 5.4, 5.5, 6.1, 6.2, 6.3, 6.5, 6.6, 6.10, 6.11_
 
-- [~] 7. Checkpoint
+- [x] 7. Checkpoint
   - รัน ruff, mypy และ pytest ทั้งชุดให้ผ่าน ถามผู้ใช้ถ้ามีคำถาม
 
 - [ ] 8. Frontend
