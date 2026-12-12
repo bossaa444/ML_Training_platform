@@ -88,7 +88,8 @@ flowchart LR
 
 ## Login และสถานะระบบ (`backend/src/mltp/auth/`, `mltp/system/`)
 
-- บัญชีทุกคนสิทธิ์เท่ากัน บัญชีแรกสร้างผ่านหน้าเว็บ (`POST /api/auth/setup`) ครั้งเดียว คนที่ login แล้วเพิ่มบัญชีอื่นได้ (`POST /api/users`)
+- บัญชีแรกสร้างผ่านหน้าเว็บ (`POST /api/auth/setup`) ครั้งเดียว เป็น admin และได้โปรเจค `Default` เฉพาะ admin เพิ่มบัญชี เปลี่ยน role และปิดหรือเปิดใช้งานบัญชีได้ (`POST /api/users`, `PATCH /api/users/{id}`) ระบบไม่ยอมให้เหลือ admin ที่ใช้งานได้ 0 คน (409 `users.last_admin`) บัญชีที่ถูกปิดล็อกอินไม่ได้และ session เดิมหมดทันที
+- สิทธิ์ (`backend/src/mltp/access/`): ข้อมูลอยู่ในโปรเจค (`datasets`, `connectors`, `jobs` เก็บ `project_id` ส่วน experiment, run และโมเดลได้โปรเจคตาม dataset) การตัดสินอยู่ที่ `policy.decide(global_role, project_role, action)` ตัวเดียวซึ่งไม่มี I/O action มี `read`, `edit`, `manage` และ role ในโปรเจคมี `viewer` < `editor` < `owner` admin ผ่านทุกอย่าง ทุก router เรียก `Guard` (หา `project_id` ด้วย query เดียวแล้วถาม `decide`) คนนอกโปรเจคได้ 404 รหัสเดียวกับ id ที่ไม่มีอยู่ ส่วนสมาชิกที่ role ไม่พอได้ 403 `auth.forbidden` role อ่านจากฐานข้อมูลทุก request จึงมีผลทันที รายการ (`list`) กรองด้วย `Principal.visible(project_id)` ทุกโปรเจคมี owner อย่างน้อยหนึ่งคนเสมอ (409 `project.last_owner`) และลบโปรเจคได้เมื่อว่างเท่านั้น (409 `project.not_empty`) ถ้า `MLTP_AUTH_ENABLED=false` ทุก request ถือเป็น admin
 - รหัสผ่านเก็บเป็น Argon2 session token สุ่มยาว 32 byte เก็บใน cookie `mltp_session` (`HttpOnly`, `SameSite=Lax`, `Secure` เมื่อเข้าทาง HTTPS) ฐานข้อมูลเก็บเฉพาะ SHA-256 ของ token
 - middleware ปฏิเสธทุก `/api/*` ที่ไม่มี session ด้วย 401 `auth.required` ยกเว้น `/api/health`, `/api/auth/status|setup|login|logout`
 - ใส่รหัสผ่านผิดเกินกำหนดจะถูกล็อกทั้งชื่อผู้ใช้และ IP (429 พร้อม `Retry-After`) การเปลี่ยนรหัสผ่านทำให้ทุก session ของบัญชีนั้นสิ้นสุด
