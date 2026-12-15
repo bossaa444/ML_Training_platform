@@ -5,12 +5,15 @@
   import { page } from '$app/state';
   import { resolve } from '$app/paths';
   import {
+    datasetKind,
     deleteDataset,
     getDataset,
+    getImageProfile,
     getProfile,
     getRows,
     startProfile,
     type DatasetDetail,
+    type ImageProfile,
     type ProfileState,
     type RowFilter
   } from '#lib/api/datasets.js';
@@ -24,6 +27,8 @@
   } from '#lib/components/FilterBar.svelte';
   import Histogram from '#lib/components/Histogram.svelte';
   import Icon from '#lib/components/Icon.svelte';
+  import ImageGallery from '#lib/components/ImageGallery.svelte';
+  import ImageProfileView from '#lib/components/ImageProfile.svelte';
   import IdBand from '#lib/components/IdBand.svelte';
   import ProgressBar from '#lib/components/ProgressBar.svelte';
   import { describeError, messageFor } from '#lib/errors.js';
@@ -33,8 +38,9 @@
   import { formatBytes, formatCount } from '#lib/format.js';
   import { localeTag, t } from '#lib/i18n/index.svelte.js';
 
-  type Tab = 'data' | 'columns';
-  const TABS: Tab[] = ['data', 'columns'];
+  type Tab = 'data' | 'columns' | 'overview' | 'gallery';
+  const TABLE_TABS: Tab[] = ['data', 'columns'];
+  const IMAGE_TABS: Tab[] = ['overview', 'gallery', 'data'];
   const POLL_MS = 2000;
 
   const datasetId = $derived(Number(page.params.id));
@@ -43,7 +49,11 @@
   let loading = $state(true);
   let loadFailed = $state(false);
   // `?tab=columns` opens the summary directly, so a colleague can be sent straight to it.
-  let tab = $state<Tab>(page.url.searchParams.get('tab') === 'columns' ? 'columns' : 'data');
+  let chosenTab = $state<string | null>(page.url.searchParams.get('tab'));
+  const isImage = $derived(detail ? datasetKind(detail) === 'image' : false);
+  const TABS = $derived(isImage ? IMAGE_TABS : TABLE_TABS);
+  // A tab the dataset kind does not have (or none chosen) falls back to its first tab.
+  const tab = $derived<Tab>(TABS.find((name) => name === chosenTab) ?? TABS[0]);
 
   const version = $derived(
     pickVersion(detail?.versions ?? [], requestedVersion(page.url.searchParams))
@@ -104,6 +114,8 @@
   const store = $derived.by(() => {
     const current = version;
     if (!current || current.status !== 'ready') return null;
+    // the pictures' own tabs do not read the manifest table
+    if (isImage && tab !== 'data') return null;
     const id = datasetId;
     return new RowStore({ fetchRows: (query) => getRows(id, current.version, query) });
   });
@@ -185,6 +197,54 @@
   const profile = $derived(profileState?.status === 'ready' ? profileState.profile : null);
   const chosen = $derived(profile?.columns.find((c) => c.name === selected) ?? profile?.columns[0]);
 
+  // ---- picture datasets: the summary of the pictures --------------------------------------
+
+  let imageState = $state<ProfileState<ImageProfile> | null>(null);
+  let imageFailed = $state(false);
+
+  async function loadImageProfile() {
+    if (!version || !isReady) return;
+    const wanted = version.version;
+    try {
+      const next = await getImageProfile(datasetId, wanted);
+      if (version?.version !== wanted) return;
+      imageState = next;
+      imageFailed = false;
+    } catch {
+      imageFailed = true;
+    }
+  }
+
+  $effect(() => {
+    if (!isImage || !isReady) return;
+    void version?.version;
+    void loadImageProfile();
+  });
+
+  $effect(() => {
+    if (!isImage || imageState?.status !== 'processing') return;
+    const poll = setInterval(() => void loadImageProfile(), 1500);
+    return () => clearInterval(poll);
+  });
+
+  async function runImageProfile() {
+    if (!version) return;
+    starting = true;
+    try {
+      imageState = (await startProfile(
+        datasetId,
+        version.version
+      )) as unknown as ProfileState<ImageProfile>;
+    } catch {
+      imageFailed = true;
+    } finally {
+      starting = false;
+    }
+  }
+
+  const imageProfile = $derived(imageState?.status === 'ready' ? imageState.profile : null);
+  const labeled = $derived(imageProfile ? imageProfile.labeled : null);
+
   // A different version has different columns, so a sort, filters or a chosen column from the
   // last one could point at something that no longer exists.
   $effect(() => {
@@ -194,6 +254,7 @@
       desc = false;
       drafts.length = 0;
       profileState = null;
+      imageState = null;
       selected = null;
     });
   });
@@ -201,7 +262,7 @@
   function showVersion(number: number) {
     const address = withQuery(resolve('/datasets/[id]', { id: String(datasetId) }), {
       v: number,
-      tab: tab === 'columns' ? 'columns' : undefined
+      tab: tab === TABS[0] ? undefined : tab
     });
     // eslint-disable-next-line svelte/no-navigation-without-resolve -- the path comes from resolve(); only a query string is added
     void goto(address);
@@ -222,8 +283,8 @@
     const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
     if (step === 0) return;
     event.preventDefault();
-    tab = TABS[(TABS.indexOf(tab) + step + TABS.length) % TABS.length];
-    document.getElementById(`tab-${tab}`)?.focus();
+    chosenTab = TABS[(TABS.indexOf(tab) + step + TABS.length) % TABS.length];
+    document.getElementById(`tab-${chosenTab}`)?.focus();
   }
 </script>
 
@@ -246,7 +307,30 @@
   <header class="head">
     <h1><IdBand kind="DS" n={detail.id} name={detail.name} /></h1>
     <div class="head-row">
-      {#if isReady}
+      {#if isImage}
+        <p class="badges">
+          <span class="badge">{t('images.kind.image')}</span>
+          {#if labeled !== null}
+            <span class="badge" class:off={!labeled}>
+              {labeled ? t('images.labeled') : t('images.unlabeled')}
+            </span>
+          {/if}
+        </p>
+      {/if}
+      {#if isReady && isImage}
+        <p class="muted">
+          {#if imageProfile}
+            {imageProfile.labeled
+              ? t('images.meta', {
+                  images: formatCount(imageProfile.images, tag),
+                  classes: formatCount(imageProfile.classes.length, tag)
+                })
+              : t('images.meta.unlabeled', { images: formatCount(imageProfile.images, tag) })}
+          {:else}
+            {t('images.meta.unlabeled', { images: formatCount(version.rows, tag) })}
+          {/if}
+        </p>
+      {:else if isReady}
         <p class="muted">
           {t('explore.meta', {
             rows: formatCount(version.rows, tag),
@@ -272,24 +356,28 @@
         <!-- The path comes from resolve(); only a query string is added to it. -->
         <!-- eslint-disable svelte/no-navigation-without-resolve -->
         <div class="head-actions">
-          <a
-            class="btn"
-            href={withQuery(resolve('/datasets/[id]/prepare', { id: String(detail.id) }), {
-              v: version.version
-            })}
-          >
-            <Icon name="refresh" size={16} />
-            {t('explore.prepare')}
-          </a>
-          <a
-            class="btn btn-primary"
-            href={withQuery(resolve('/datasets/[id]/train', { id: String(detail.id) }), {
-              v: version.version
-            })}
-          >
-            <Icon name="chevron-right" size={16} />
-            {t('explore.train')}
-          </a>
+          {#if !isImage}
+            <a
+              class="btn"
+              href={withQuery(resolve('/datasets/[id]/prepare', { id: String(detail.id) }), {
+                v: version.version
+              })}
+            >
+              <Icon name="refresh" size={16} />
+              {t('explore.prepare')}
+            </a>
+          {/if}
+          {#if !isImage || labeled}
+            <a
+              class="btn btn-primary"
+              href={withQuery(resolve('/datasets/[id]/train', { id: String(detail.id) }), {
+                v: version.version
+              })}
+            >
+              <Icon name="chevron-right" size={16} />
+              {isImage ? t('images.train') : t('explore.train')}
+            </a>
+          {/if}
           <ConfirmDelete
             label={t('delete.dataset')}
             warning={t('delete.dataset.confirm', { name: detail.name })}
@@ -333,14 +421,68 @@
           aria-selected={tab === name}
           aria-controls={`panel-${name}`}
           tabindex={tab === name ? 0 : -1}
-          onclick={() => (tab = name)}
+          onclick={() => (chosenTab = name)}
         >
-          {t(`explore.tab.${name}`)}
+          {name === 'overview' || name === 'gallery'
+            ? t(`images.tab.${name}`)
+            : t(`explore.tab.${name}`)}
         </button>
       {/each}
     </div>
 
-    {#if tab === 'data'}
+    {#if tab === 'overview' || tab === 'gallery'}
+      <div id={`panel-${tab}`} role="tabpanel" aria-labelledby={`tab-${tab}`} class="summary">
+        {#if imageFailed && !imageState}
+          <p class="problem" role="alert">
+            <Icon name="alert" size={18} />
+            {t('profile.failed')}
+            <button type="button" class="btn" onclick={() => loadImageProfile()}>
+              {t('api.retry')}
+            </button>
+          </p>
+        {:else if !imageState}
+          <p class="muted" role="status">{t('explore.loading')}</p>
+        {:else if imageState.status === 'processing'}
+          <div class="notice" role="status">
+            <p>{t('images.profile.processing')}</p>
+            <ProgressBar
+              value={Math.round(imageState.progress * 100)}
+              label={t('images.profile.processing')}
+            />
+          </div>
+        {:else if imageProfile}
+          {#if !imageProfile.labeled}
+            <p class="notice">{t('images.unlabeled.help')}</p>
+          {/if}
+          {#if tab === 'overview'}
+            <ImageProfileView profile={imageProfile} />
+          {:else}
+            <ImageGallery
+              {datasetId}
+              version={version.version}
+              classes={imageProfile.classes}
+              labeled={imageProfile.labeled}
+            />
+          {/if}
+        {:else}
+          <div class="notice">
+            <p>
+              {imageState.status === 'failed'
+                ? imageState.error_code
+                  ? messageFor({ code: imageState.error_code, params: {} })
+                  : t('profile.failed')
+                : t('profile.none')}
+            </p>
+            {#if canEdit()}
+              <button type="button" class="btn" disabled={starting} onclick={runImageProfile}>
+                <Icon name="refresh" size={16} />
+                {t('profile.run')}
+              </button>
+            {/if}
+          </div>
+        {/if}
+      </div>
+    {:else if tab === 'data'}
       <div id="panel-data" role="tabpanel" aria-labelledby="tab-data" class="data">
         <FilterBar columns={columns.map((c) => c.name)} bind:filters={drafts} />
 
@@ -547,6 +689,24 @@
 
   .head-actions .btn {
     text-decoration: none;
+  }
+
+  .badges {
+    display: flex;
+    gap: var(--s-2);
+  }
+
+  .badge {
+    padding: 0 var(--s-2);
+    border: 1px solid var(--c-line-strong);
+    border-radius: var(--r-1);
+    font-size: var(--fs-xs);
+  }
+
+  .badge.off {
+    border-color: var(--c-warn);
+    background: var(--c-warn-tint);
+    color: var(--c-warn);
   }
 
   .version {

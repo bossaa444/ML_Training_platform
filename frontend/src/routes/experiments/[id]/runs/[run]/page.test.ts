@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Job } from '#lib/api/jobs.js';
 import type { RunDetail } from '#lib/api/training.js';
@@ -114,6 +114,120 @@ describe('Run page', () => {
     expect(screen.getByText(/looks like an ID/)).toBeInTheDocument();
     expect(screen.getByText(/GPU could not be used/)).toBeInTheDocument();
     expect(jobsApi.followJob).not.toHaveBeenCalled();
+  });
+
+  it('keeps the table sections and hides the picture sections for a table run', async () => {
+    trainingApi.getRun.mockResolvedValue(run());
+    render(Page);
+
+    await screen.findByRole('heading', { name: 'Random Forest' });
+    expect(screen.queryByText('Progress during training')).toBeNull();
+    expect(screen.queryByText('Classes')).toBeNull();
+    expect(screen.getByText(/rows used: 800 to learn from/)).toBeInTheDocument();
+  });
+
+  it('shows an image run with history, picture data, model file and no features', async () => {
+    trainingApi.getRun.mockResolvedValue(
+      run({
+        task: 'image_classification',
+        model_id: 'resnet18',
+        target: 'label',
+        metrics: {
+          accuracy: 0.9,
+          balanced_accuracy: 0.88,
+          f1_macro: 0.87,
+          precision_macro: 0.86,
+          recall_macro: 0.85,
+          train_score: 0.99
+        },
+        data_info: {
+          images_total: 300,
+          images_train: 210,
+          images_val: 45,
+          images_test: 45,
+          classes: [
+            { label: 'cat', count: 150 },
+            { label: 'dog', count: 150 }
+          ],
+          img_size: 224,
+          epochs_run: 3,
+          best_epoch: 2
+        } as unknown as RunDetail['data_info'],
+        model_info: {
+          id: 'resnet18',
+          params: { epochs: 3 },
+          device: 'cpu',
+          gpu_fallback: true,
+          bytes: 4096,
+          versions: {},
+          file: 'model.pt',
+          sha256: 'abc123'
+        },
+        report: {
+          confusion_matrix: {
+            labels: ['cat', 'dog'],
+            matrix: [
+              [20, 2],
+              [1, 22]
+            ]
+          },
+          per_class: [{ label: 'cat', precision: 0.9, recall: 0.9, f1: 0.9, support: 22 }],
+          history: [
+            { epoch: 1, train_loss: 1, val_loss: 1.1, train_acc: 0.5, val_acc: 0.45 },
+            { epoch: 2, train_loss: 0.6, val_loss: 0.7, train_acc: 0.8, val_acc: 0.75 },
+            { epoch: 3, train_loss: 0.3, val_loss: 0.8, train_acc: 0.95, val_acc: 0.7 }
+          ]
+        }
+      })
+    );
+    const { container } = render(Page);
+
+    expect(await screen.findByRole('heading', { name: 'ResNet-18' })).toBeInTheDocument();
+    for (const name of [
+      'Accuracy',
+      'Balanced accuracy',
+      'F1 (average)',
+      'Precision (average)',
+      'Recall (average)',
+      'Score on learning rows'
+    ]) {
+      expect(
+        within(container.querySelector('.tiles') as HTMLElement).getByText(name)
+      ).toBeInTheDocument();
+    }
+    expect(screen.getByRole('table', { name: 'Confusion matrix' })).toBeInTheDocument();
+    expect(screen.getByText('Per class')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Progress during training' })).toBeInTheDocument();
+    expect(container.querySelectorAll('polyline[data-series="train_loss"]')).toHaveLength(1);
+    expect(screen.getByTestId('best-loss')).toBeInTheDocument();
+    expect(screen.getByText(/300 pictures: 210 to learn from/)).toBeInTheDocument();
+    expect(screen.getByText('Pictures were resized to 224 × 224 pixels.')).toBeInTheDocument();
+    expect(screen.getAllByText('Best epoch: 2 of 3').length).toBeGreaterThan(0);
+    expect(screen.getByText(/cat/, { selector: 'strong' })).toBeInTheDocument();
+    expect(screen.getByText('abc123')).toBeInTheDocument();
+    expect(screen.getByText('model.pt')).toBeInTheDocument();
+    expect(screen.getByText(/ran on the CPU, which is slower/)).toBeInTheDocument();
+    expect(screen.getByText('Classify pictures')).toBeInTheDocument();
+    expect(screen.queryByText('What mattered most')).toBeNull();
+    expect(screen.queryByText(/columns used/i)).toBeNull();
+    expect(screen.getByRole('link', { name: 'Use this model' })).toHaveAttribute(
+      'href',
+      expect.stringMatching(/\/experiments\/2\/runs\/9\/predict$/)
+    );
+  });
+
+  it('warns about memorising on an image run using accuracy', async () => {
+    trainingApi.getRun.mockResolvedValue(
+      run({
+        task: 'image_classification',
+        metrics: { accuracy: 0.6, train_score: 0.99 },
+        data_info: null,
+        report: null
+      })
+    );
+    render(Page);
+
+    expect(await screen.findByText(/may have memorised the data/)).toBeInTheDocument();
   });
 
   it('warns when the score on the learning rows is far above the checking rows', async () => {

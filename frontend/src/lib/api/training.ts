@@ -1,12 +1,12 @@
 import { request } from './client';
 
-export type Task = 'classification' | 'regression';
+export type Task = 'classification' | 'regression' | 'image_classification';
 export type Goal = 'balanced' | 'accuracy' | 'speed' | 'interpretability';
 export type RunStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
 
 export interface ParamSpec {
   name: string;
-  kind: 'int' | 'float' | 'choice' | 'int_list';
+  kind: 'int' | 'float' | 'choice' | 'int_list' | 'bool';
   default: unknown;
   min: number | null;
   max: number | null;
@@ -31,6 +31,10 @@ export interface TrainingSystem {
   cpu_count: number;
   memory_budget_mb: number;
   libraries: Record<string, string>;
+  /** 
+ull when PyTorch is not installed (images cannot be trained then). */
+  torch?: { version: string } | null;
+  torchvision?: string | null;
 }
 
 export interface TaskSuggestion {
@@ -120,8 +124,39 @@ export interface ModelDetails {
   device: string;
   gpu_fallback: boolean;
   bytes: number;
+  /** Library versions (tabular runs and image runs). */
   versions: Record<string, string>;
+  /** Image runs only. */
+  file?: string;
+  sha256?: string;
 }
+
+/** `data_info` of an image classification run (see `imageDataInfo`). */
+export interface ImageDataInfo {
+  images_total: number;
+  images_train: number;
+  images_val: number;
+  images_test: number;
+  classes: { label: string; count: number }[];
+  img_size: number;
+  epochs_run: number;
+  best_epoch: number;
+}
+
+export interface HistoryPoint {
+  epoch: number;
+  train_loss: number;
+  /** `null` when the run had no checking pictures. */
+  val_loss: number | null;
+  train_acc: number;
+  val_acc: number | null;
+}
+
+export const isImageRun = (run: { task: Task }) => run.task === 'image_classification';
+
+/** `data_info` of an image run, or null for any other run. */
+export const imageDataInfo = (run: { task: Task; data_info: unknown }): ImageDataInfo | null =>
+  isImageRun(run) ? (run.data_info as ImageDataInfo | null) : null;
 
 export interface RocCurve {
   label: string;
@@ -151,6 +186,8 @@ export interface Report {
     method: 'model' | 'permutation';
     items: { feature: string; importance: number }[];
   };
+  /** Image runs: one point per epoch. */
+  history?: HistoryPoint[];
 }
 
 export interface RunDetail extends Run {
@@ -194,6 +231,20 @@ export const suggestTask = (dataset_id: number, target: string, version?: number
   request<TaskSuggestion>('/api/training/suggest-task', json({ dataset_id, target, version }));
 
 export const createRun = (body: RunRequest) => request<RunCreated>('/api/runs', json(body));
+
+export interface ImageRunRequest {
+  dataset_id: number;
+  version?: number;
+  model: string;
+  params?: Record<string, unknown>;
+  test_size?: number;
+  seed?: number;
+  use_gpu?: boolean;
+}
+
+/** Start an image run. The target is always `label` and no columns are chosen. */
+export const createImageRun = (body: ImageRunRequest) =>
+  request<RunCreated>('/api/runs', json({ ...body, target: 'label' }));
 
 export const getRun = (id: number) => request<RunDetail>(`/api/runs/${id}`);
 

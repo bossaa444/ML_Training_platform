@@ -140,6 +140,14 @@ describe('Predict page', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('no finished model');
   });
 
+  it('shows no picture controls for a table model', async () => {
+    render(Page);
+
+    await screen.findByText('Columns the table must contain');
+    expect(screen.queryByText('Drop a picture here, or choose a file')).not.toBeInTheDocument();
+    expect(screen.queryByText('Classify a whole picture dataset')).not.toBeInTheDocument();
+  });
+
   it('links to the model file', async () => {
     render(Page);
 

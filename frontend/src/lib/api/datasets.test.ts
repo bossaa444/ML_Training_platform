@@ -1,6 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from './client';
-import { isAbort, isCsvName, listDatasets, uploadCsv } from './datasets';
+import {
+  datasetKind,
+  imageUrl,
+  importImageFolder,
+  isAbort,
+  isCsvName,
+  isImageProfile,
+  isZipName,
+  listDatasets,
+  listImageFolders,
+  uploadCsv,
+  uploadImagesZip
+} from './datasets';
 
 class FakeXHR {
   static last: FakeXHR;
@@ -168,5 +180,133 @@ describe('isCsvName', () => {
     ['csv', false]
   ])('%s', (name, expected) => {
     expect(isCsvName(name)).toBe(expected);
+  });
+});
+
+describe('uploadImagesZip', () => {
+  const zip = new File(['PK'], 'ผลึก cells.zip');
+
+  it('posts the zip itself as the body with its name, project and dataset name', () => {
+    void uploadImagesZip(zip, { projectId: 4, name: 'Cells 1' });
+
+    const xhr = FakeXHR.last;
+    expect(xhr.method).toBe('POST');
+    const url = new URL(xhr.url, 'http://x');
+    expect(url.pathname).toBe('/api/datasets/upload-images');
+    expect(url.searchParams.get('filename')).toBe('ผลึก cells.zip');
+    expect(url.searchParams.get('project_id')).toBe('4');
+    expect(url.searchParams.get('name')).toBe('Cells 1');
+    expect(xhr.body).toBe(zip);
+    expect(xhr.headers['Content-Type']).toBe('application/zip');
+  });
+
+  it('leaves the name out when none is given', () => {
+    void uploadImagesZip(zip, { projectId: 4 });
+
+    expect(new URL(FakeXHR.last.url, 'http://x').searchParams.has('name')).toBe(false);
+  });
+
+  it('reports progress and resolves with the ids', async () => {
+    const seen: [number, number][] = [];
+    const promise = uploadImagesZip(zip, { projectId: 4, onProgress: (l, t) => seen.push([l, t]) });
+
+    FakeXHR.last.upload.onprogress?.({ lengthComputable: true, loaded: 1, total: 2 });
+    FakeXHR.last.respond(202, { dataset_id: 1, version_id: 2, job_id: 3 });
+
+    expect(seen).toEqual([[1, 2]]);
+    await expect(promise).resolves.toEqual({ dataset_id: 1, version_id: 2, job_id: 3 });
+  });
+
+  it('turns an error response into an ApiError with its code and params', async () => {
+    const promise = uploadImagesZip(zip, { projectId: 4 });
+
+    FakeXHR.last.respond(422, { code: 'image.class_too_small', params: { label: 'cat' } });
+
+    await expect(promise).rejects.toMatchObject({
+      status: 422,
+      code: 'image.class_too_small',
+      params: { label: 'cat' }
+    });
+  });
+
+  it('aborts when the signal fires', async () => {
+    const controller = new AbortController();
+    const promise = uploadImagesZip(zip, { projectId: 4, signal: controller.signal });
+
+    controller.abort();
+
+    expect(isAbort(await promise.catch((e: unknown) => e))).toBe(true);
+  });
+});
+
+describe('image folders', () => {
+  const stubFetch = (status: number, body: unknown) => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: status >= 200 && status < 300,
+      status,
+      json: async () => body
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  };
+
+  it('lists the folders the user may import from', async () => {
+    const fetchMock = stubFetch(200, [{ root: 1, path: 'cells' }]);
+
+    await expect(listImageFolders()).resolves.toEqual([{ root: 1, path: 'cells' }]);
+    expect(fetchMock).toHaveBeenCalledWith('/api/files/folders', undefined);
+  });
+
+  it('maps a 403 to an ApiError with auth.forbidden', async () => {
+    stubFetch(403, { code: 'auth.forbidden' });
+
+    const error = await listImageFolders().catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ status: 403, code: 'auth.forbidden' });
+  });
+
+  it('sends the import as JSON with snake_case names', async () => {
+    const fetchMock = stubFetch(202, { dataset_id: 1, version_id: 2, job_id: 3 });
+
+    await importImageFolder({ projectId: 4, name: 'Cells', root: 2, path: 'a/b' });
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('/api/datasets/import-images');
+    expect(init.method).toBe('POST');
+    expect(init.headers['Content-Type']).toBe('application/json');
+    expect(JSON.parse(init.body)).toEqual({ project_id: 4, name: 'Cells', root: 2, path: 'a/b' });
+  });
+
+  it('maps an import error to its code and params', async () => {
+    stubFetch(422, { code: 'image.no_images', params: {} });
+
+    await expect(
+      importImageFolder({ projectId: 4, name: 'x', root: 2, path: 'a' })
+    ).rejects.toMatchObject({ status: 422, code: 'image.no_images' });
+  });
+});
+
+describe('image helpers', () => {
+  it('reads a missing dataset kind as table', () => {
+    expect(datasetKind({})).toBe('table');
+    expect(datasetKind({ kind: 'image' })).toBe('image');
+  });
+
+  it('recognises an image profile', () => {
+    expect(isImageProfile({ kind: 'image', images: 3 })).toBe(true);
+    expect(isImageProfile({ rows: 3, columns: [] })).toBe(false);
+    expect(isImageProfile(null)).toBe(false);
+  });
+
+  it('recognises zip names', () => {
+    expect(isZipName('a.ZIP')).toBe(true);
+    expect(isZipName('a.zip.txt')).toBe(false);
+  });
+
+  it('builds a picture address with an encoded path', () => {
+    expect(imageUrl(1, 2, 'a/b c.png', 'thumb')).toBe(
+      '/api/datasets/1/versions/2/image?path=a%2Fb%20c.png&size=thumb'
+    );
   });
 });

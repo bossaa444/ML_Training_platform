@@ -2,7 +2,23 @@
   import type { ParamSpec } from '#lib/api/training.js';
   import { parseIntList } from '#lib/training/models.js';
 
-  let { spec, value = $bindable() }: { spec: ParamSpec; value: unknown } = $props();
+  let {
+    spec,
+    value = $bindable(),
+    label,
+    help,
+    optionLabel,
+    invalid = false
+  }: {
+    spec: ParamSpec;
+    value: unknown;
+    /** A readable name instead of the raw parameter name. */
+    label?: string;
+    help?: string;
+    /** A readable text for each choice. */
+    optionLabel?: (choice: string) => string;
+    invalid?: boolean;
+  } = $props();
 
   // a list is typed as text ("128, 64"); the last good list is kept while the text is mid-edit
   let listText = $state(Array.isArray(value) ? value.join(', ') : '');
@@ -24,13 +40,20 @@
 </script>
 
 <label class="field">
-  <span class="name">{spec.name}</span>
+  <span class="name">{label ?? spec.name}</span>
   {#if spec.kind === 'choice'}
     <select bind:value>
       {#each spec.choices as choice (choice)}
-        <option value={choice}>{choice}</option>
+        <option value={choice}>{optionLabel ? optionLabel(choice) : choice}</option>
       {/each}
     </select>
+  {:else if spec.kind === 'bool'}
+    <input
+      type="checkbox"
+      class="check"
+      checked={value === true}
+      onchange={(event) => (value = event.currentTarget.checked)}
+    />
   {:else if spec.kind === 'int_list'}
     <input
       type="text"
@@ -45,9 +68,11 @@
       min={spec.min ?? undefined}
       max={spec.max ?? undefined}
       step={spec.kind === 'int' ? 1 : 'any'}
+      aria-invalid={invalid}
       bind:value
     />
   {/if}
+  {#if help}<span class="hint">{help}</span>{/if}
   {#if hint}<span class="hint">{hint}</span>{/if}
 </label>
 
@@ -74,6 +99,13 @@
     background: var(--c-surface-raised);
     color: var(--c-text);
     font: inherit;
+  }
+
+  input.check {
+    align-self: flex-start;
+    min-height: 0;
+    inline-size: 1.25rem;
+    block-size: 1.25rem;
   }
 
   input[aria-invalid='true'] {

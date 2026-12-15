@@ -1,7 +1,7 @@
 <script lang="ts">
   import { page } from '$app/state';
   import { resolve } from '$app/paths';
-  import { getRun, type RunDetail } from '#lib/api/training.js';
+  import { getRun, imageDataInfo, isImageRun, type RunDetail } from '#lib/api/training.js';
   import Icon from '#lib/components/Icon.svelte';
   import IdBand from '#lib/components/IdBand.svelte';
   import { describeError } from '#lib/errors.js';
@@ -12,7 +12,14 @@
   // the scores shown first for each kind of problem; any others the runs have follow
   const FIRST: Record<string, string[]> = {
     classification: ['accuracy', 'balanced_accuracy', 'f1_macro', 'roc_auc', 'log_loss'],
-    regression: ['r2', 'rmse', 'mae', 'median_abs_error']
+    regression: ['r2', 'rmse', 'mae', 'median_abs_error'],
+    image_classification: [
+      'accuracy',
+      'balanced_accuracy',
+      'f1_macro',
+      'precision_macro',
+      'recall_macro'
+    ]
   };
 
   const tag = $derived(localeTag());
@@ -100,16 +107,42 @@
       t('compare.row.version'),
       runs.map((r) => `v${r.dataset_version}`)
     ),
-    row(
-      'rows',
-      t('compare.row.rows'),
-      runs.map((r) => formatCount(r.data_info?.rows_used, tag))
-    ),
-    row(
-      'features',
-      t('compare.row.features'),
-      runs.map((r) => formatCount(r.data_info?.features_used.length ?? r.features.length, tag))
-    ),
+    ...(runs.every(isImageRun)
+      ? [
+          row(
+            'images',
+            t('compare.row.images'),
+            runs.map((r) => formatCount(imageDataInfo(r)?.images_total, tag))
+          ),
+          row(
+            'epochs',
+            t('compare.row.epochs'),
+            runs.map((r) => formatCount(imageDataInfo(r)?.epochs_run, tag))
+          ),
+          row(
+            'bestEpoch',
+            t('compare.row.bestEpoch'),
+            runs.map((r) => formatCount(imageDataInfo(r)?.best_epoch, tag))
+          )
+        ]
+      : [
+          row(
+            'rows',
+            t('compare.row.rows'),
+            runs.map((r) =>
+              formatCount(isImageRun(r) ? undefined : (r.data_info?.rows_used ?? undefined), tag)
+            )
+          ),
+          row(
+            'features',
+            t('compare.row.features'),
+            runs.map((r) =>
+              isImageRun(r)
+                ? '–'
+                : formatCount(r.data_info?.features_used.length ?? r.features.length, tag)
+            )
+          )
+        ]),
     row(
       'test',
       t('compare.row.testSize'),
@@ -129,7 +162,7 @@
       'time',
       t('compare.row.time'),
       runs.map((r) => {
-        const total = r.data_info?.timings.total;
+        const total = isImageRun(r) ? undefined : r.data_info?.timings?.total;
         return typeof total === 'number'
           ? `${total.toLocaleString(tag, { maximumFractionDigits: 1 })} s`
           : '–';

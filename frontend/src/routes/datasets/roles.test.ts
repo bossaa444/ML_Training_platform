@@ -54,15 +54,15 @@ describe('Datasets page by role', () => {
     render(Page);
 
     expect(await screen.findByText('No datasets yet')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Upload/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Import data/ })).not.toBeInTheDocument();
     expect(screen.queryByText('Options')).not.toBeInTheDocument();
   });
 
-  it('shows the upload button to an editor', async () => {
+  it('shows the import button to an editor', async () => {
     signIn('editor');
     render(Page);
 
-    expect(await screen.findByRole('button', { name: /Upload/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Import data/ })).toBeInTheDocument();
   });
 
   it('asks for the datasets of the selected project', async () => {

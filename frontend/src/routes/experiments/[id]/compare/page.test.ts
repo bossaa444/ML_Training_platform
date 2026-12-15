@@ -119,6 +119,58 @@ describe('Compare page', () => {
     expect(screen.queryByRole('heading', { name: 'Scores' })).toBeNull();
   });
 
+  it('compares image runs by score and picture settings without table columns', async () => {
+    const image = (id: number, over: Partial<RunDetail>, best: number, images = 300) =>
+      run(id, {
+        task: 'image_classification',
+        model_id: id === 1 ? 'resnet18' : 'mobilenet_v2',
+        features: [],
+        metrics: { accuracy: 0.8, f1_macro: 0.7, precision_macro: 0.7, train_score: 1 },
+        data_info: {
+          images_total: images,
+          images_train: 200,
+          images_val: 50,
+          images_test: 50,
+          classes: [],
+          img_size: 224,
+          epochs_run: 5,
+          best_epoch: best
+        } as unknown as RunDetail['data_info'],
+        model_info: {
+          id: 'x',
+          params: { epochs: id === 1 ? 5 : 8 },
+          device: 'cpu',
+          gpu_fallback: false,
+          bytes: 1,
+          versions: {}
+        },
+        ...over
+      });
+    trainingApi.getRun.mockImplementation((id: number) =>
+      Promise.resolve(
+        id === 1
+          ? image(1, {}, 3)
+          : image(2, { metrics: { accuracy: 0.9, f1_macro: 0.8, train_score: 1 } }, 4)
+      )
+    );
+    render(Page);
+
+    const scores = await screen.findByRole('heading', { name: 'Scores' });
+    const table = within(scores.closest('section') as HTMLElement);
+    const accuracy = table.getByText('Accuracy').closest('tr') as HTMLElement;
+    expect(within(accuracy).getByText('best').closest('td')).toHaveTextContent('0.9');
+    expect(table.getByText('Precision (average)')).toBeInTheDocument();
+    expect(screen.getAllByText('ResNet-18').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('MobileNetV2').length).toBeGreaterThan(0);
+    expect(screen.getByText('Pictures used')).toBeInTheDocument();
+    expect(screen.getByText('Best epoch')).toBeInTheDocument();
+    expect(screen.queryByText('Columns used')).toBeNull();
+    const param = screen.getByText('epochs').closest('th') as HTMLElement;
+    expect(within(param).getByTitle('differs')).toBeInTheDocument();
+    const model = screen.getByText('Model').closest('th') as HTMLElement;
+    expect(within(model).getByTitle('differs')).toBeInTheDocument();
+  });
+
   it('asks for at least two runs and fetches nothing otherwise', async () => {
     route.search = '?runs=1';
     render(Page);

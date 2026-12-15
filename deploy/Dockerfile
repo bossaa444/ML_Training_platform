@@ -14,7 +14,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     MLTP_DATA_DIR=/data \
     MLTP_FRONTEND_DIR=/app/frontend/build \
-    MLTP_CONFIG_DIR=/app/config
+    MLTP_CONFIG_DIR=/app/config \
+    MLTP_PRETRAINED_DIR=/app/pretrained
 
 # XGBoost and LightGBM need the OpenMP runtime, which the slim image leaves out.
 RUN apt-get update \
@@ -22,9 +23,26 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app/backend
+
+# Image classification needs PyTorch. Set WITH_VISION=false to build a tabular-only image
+# (much smaller). TORCH_INDEX picks the build: the CPU one by default, or a CUDA one such as
+# https://download.pytorch.org/whl/cu126 (deploy/docker-compose.gpu.yml sets it for you).
+ARG WITH_VISION=true
+ARG TORCH_INDEX=https://download.pytorch.org/whl/cpu
+
+# PyTorch goes in first, before any source is copied, so editing the code does not download
+# these large wheels again.
+RUN if [ "${WITH_VISION}" = "true" ]; then \
+      pip install --no-cache-dir torch torchvision --index-url ${TORCH_INDEX}; \
+    fi
+
 COPY backend/pyproject.toml ./
 COPY backend/src ./src
-RUN pip install --no-cache-dir .
+RUN if [ "${WITH_VISION}" = "true" ]; then \
+      pip install --no-cache-dir ".[vision]"; \
+    else \
+      pip install --no-cache-dir .; \
+    fi
 
 COPY --from=frontend /app/frontend/build /app/frontend/build
 COPY config /app/config

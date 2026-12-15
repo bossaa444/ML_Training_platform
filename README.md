@@ -6,9 +6,10 @@
 - สำรวจข้อมูล หลายล้านแถว เรียง กรอง ดูสรุปคอลัมน์ และเตรียมข้อมูลด้วยขั้นตอนที่ย้อนกลับได้ (สร้าง version ใหม่ ไม่ทับของเดิม)
 - เทรน 17 โมเดล (scikit-learn, XGBoost, LightGBM, CatBoost, MLP) พร้อมใช้ GPU NVIDIA เมื่อมี ดูผลลัพธ์ เทียบหลายครั้ง
 - ทำนายทั้งตารางเป็นงานเบื้องหลังหรือผ่าน API ดาวน์โหลดโมเดลได้
+- เทรนโมเดลจัดหมวดหมู่ภาพ (PyTorch: MobileNetV2, ResNet18, ResNet50, EfficientNet-B0 และ CNN เล็ก) จากไฟล์ zip หรือโฟลเดอร์บนเซิร์ฟเวอร์ ดูหัวข้อ "ภาพ (image classification)"
 - UI ไทย อังกฤษ จีน ธีมสว่างและมืด
 
-> v1 รองรับข้อมูลตารางเท่านั้น ข้อความ ภาพ เสียง สัญญาณ และ YOLO ยังอยู่ในแอป Streamlit เดิมที่ `legacy/streamlit/`
+> รองรับข้อมูลตารางและภาพ (จัดหมวดหมู่ภาพ image classification เท่านั้น) ข้อความ เสียง สัญญาณ และ YOLO ยังอยู่ในแอป Streamlit เดิมที่ `legacy/streamlit/`
 > สถานะงานและสิ่งที่ยังไม่ได้ตรวจดูที่ `.kiro/specs/ml-platform-web/tasks.md`
 
 ## ติดตั้งด้วย Docker
@@ -21,6 +22,8 @@ docker compose -f deploy/docker-compose.yml up --build -d
 เปิด <http://localhost:8000> ครั้งแรกจะให้สร้างบัญชีแรก บัญชีแรกเป็น admin และมีโปรเจค "Default" ให้ admin เพิ่มบัญชีอื่น เปลี่ยน role (admin หรือ member) และปิดหรือเปิดใช้งานบัญชีได้ที่หน้า "ระบบ" ส่วนข้อมูลทั้งหมด (dataset, connector, experiment, โมเดล, งาน) อยู่ในโปรเจค แต่ละโปรเจคมีสมาชิกพร้อม role: viewer ดูผลและทำนายทีละแถวได้, editor อัปโหลด เทรน ลบได้, owner จัดการสมาชิก เปลี่ยนชื่อ และลบโปรเจคได้ (ลบได้เมื่อโปรเจคว่าง) คนนอกโปรเจคจะไม่เห็นข้อมูลของโปรเจคนั้นเลย เมื่ออัปเกรดจากเวอร์ชันก่อน ข้อมูลเดิมย้ายเข้า "Default" และทุกบัญชีเดิมเป็น admin (ควรสำรองฐานข้อมูลก่อนอัปเกรดด้วย `python -m mltp.housekeeping.backup`)
 
 มี 2 บริการ: `app` (เว็บและ API) กับ `worker` (งานเบื้องหลัง: นำเข้า เทรน ทำนาย) ใช้โฟลเดอร์ `data/` ร่วมกัน ต้องมี worker เพียงตัวเดียว
+
+image ของ Docker ติดตั้ง PyTorch ให้ด้วย (รุ่น CPU เป็นค่าเริ่มต้น) เพื่อเทรนและทำนายภาพ ถ้าใช้เฉพาะข้อมูลตารางและอยากได้ image ที่เล็กกว่ามาก ให้ build ด้วย `WITH_VISION=false` ดูรายละเอียดในหัวข้อ "ภาพ (image classification)"
 
 > ทดสอบ `docker compose build` และรัน app กับ worker จริงแล้วบน Docker Desktop (Windows): health ผ่าน, ไม่ล็อกอินได้ 401, สร้างผู้ดูแล, อัปโหลด CSV แล้ว worker นำเข้าจนพร้อมใช้ ยังไม่ได้ทดสอบไฟล์ `docker-compose.gpu.yml` (ไม่มี GPU ให้ทดสอบ)
 
@@ -36,6 +39,137 @@ docker compose -f deploy/docker-compose.yml up --build -d
 ```
 
 ฐานข้อมูลถูกปรับ schema เองตอนเริ่มระบบ สำรองข้อมูลก่อนอัปเกรดทุกครั้ง
+
+## ภาพ (image classification)
+
+เทรนโมเดลจัดหมวดหมู่ภาพ (บอกว่าภาพหนึ่งเป็นกลุ่มไหน) รองรับเฉพาะงานนี้ ยังไม่มี YOLO (object detection), Grad-CAM และหน้าติดป้ายกำกับภาพ (labeling) ส่วนข้อความ เสียง และสัญญาณยังอยู่ใน `legacy/streamlit/`
+
+### รูปแบบข้อมูล
+
+จัดภาพเป็นโฟลเดอร์ตามกลุ่ม ชื่อโฟลเดอร์คือชื่อกลุ่ม แล้วบีบเป็น zip หรือวางเป็นโฟลเดอร์บนเซิร์ฟเวอร์
+
+```
+cats/001.jpg
+cats/002.jpg
+dogs/001.png
+dogs/002.png
+```
+
+- มีโฟลเดอร์ห่อชั้นนอกชั้นเดียวได้ เช่น `my_photos/cats/001.jpg` ระบบตัดชั้นนอกทิ้งให้
+- ถ้าภาพทั้งหมดอยู่ในโฟลเดอร์เดียวกันโดยไม่แยกกลุ่ม (flat) จะใช้ทำนายได้อย่างเดียว เทรนไม่ได้ ส่วนการวางภาพทั้งในรากและในโฟลเดอร์กลุ่มปนกันจะถูกปฏิเสธ (`image.mixed_layout`)
+- เทรนได้เมื่อมีอย่างน้อย 2 กลุ่ม และแต่ละกลุ่มมีอย่างน้อย 2 ภาพ
+- รับไฟล์ `.jpg`, `.jpeg`, `.png`, `.bmp`, `.webp` ระบบตรวจชนิดจากเนื้อไฟล์จริง ไม่ใช่จากนามสกุล
+- ไฟล์ที่ข้าม (นามสกุลอื่น ไฟล์ซ่อน `.xxx` กับ `__MACOSX` ภาพเสีย ภาพใหญ่เกิน `MLTP_IMAGE_MAX_PIXELS` ชื่อ path ไม่ปลอดภัยใน zip ชื่อกลุ่มยาวเกิน 100 ตัวอักษร) จะถูกนับแยกตามเหตุผล แสดงเป็นคำเตือนที่ชุดข้อมูลหลังนำเข้าเสร็จ ภาพที่ผ่านจะถูกคัดลอกเข้า `data/datasets/` จึงไม่ขึ้นกับต้นทางอีก
+- ขีดจำกัดตั้งด้วย `MLTP_IMAGE_MAX_*` ในตารางด้านบน (zip ได้ 4 GB, แตกแล้วรวม 20 GB, 200000 ไฟล์) zip ที่ใหญ่เกินหรือแตกแล้วใหญ่เกินจะถูกปฏิเสธ (`image.archive_too_large`, `image.too_large_uncompressed`, `image.too_many_files`)
+
+### นำเข้าภาพ 2 วิธี
+
+1. อัปโหลดไฟล์ zip ที่หน้าชุดข้อมูล (`POST /api/datasets/upload-images`)
+2. เลือกโฟลเดอร์บนเซิร์ฟเวอร์ ต้องอยู่ในโฟลเดอร์ที่ admin อนุญาตด้วย `MLTP_FILES_DIRS` (`POST /api/datasets/import-images`)
+
+การนำเข้าเป็นงานเบื้องหลัง (worker) ต้องมีสิทธิ์ editor ขึ้นไปในโปรเจค ระบบไม่ใช้ `extractall` ตั้งชื่อไฟล์เองและนับไบต์ตอนอ่านจริง จึงกัน zip bomb และ path traversal ได้ จากนั้นสร้างชุดข้อมูลชนิด `image` พร้อมสถิติจำนวนภาพต่อกลุ่มและขนาดภาพ ขั้นตอนเตรียมข้อมูลของตารางใช้กับชุดข้อมูลภาพไม่ได้
+
+### ติดตั้งส่วนเสริมบนเครื่องพัฒนา
+
+PyTorch ไม่ได้อยู่ในการติดตั้งพื้นฐาน ติดตั้ง torch ให้ตรงกับเครื่องก่อน แล้วค่อยติดตั้ง extra `vision` (ถ้าติดตั้ง extra เลยโดยไม่เลือก index จะได้ build ที่ PyPI ให้ ซึ่งบน Linux เป็นรุ่น CUDA ขนาดใหญ่ และบน Windows เป็นรุ่น CPU)
+
+```powershell
+cd backend
+# CPU
+.\.venv\Scripts\pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+# หรือ NVIDIA GPU (CUDA 12.6) เลือก cuXXX ให้ตรงกับไดรเวอร์ ดูตัวเลือกที่ https://pytorch.org/get-started/locally/
+.\.venv\Scripts\pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126
+# แล้วติดตั้ง extra
+.\.venv\Scripts\pip install -e ".[vision]"
+# ตรวจว่า torch เห็น GPU หรือไม่ (False = ใช้ CPU)
+.\.venv\Scripts\python -c "import torch;print(torch.__version__, torch.cuda.is_available())"
+```
+
+ถ้ายังไม่ได้ติดตั้ง ส่วนของภาพจะแจ้ง `training.library_missing` ตอนต่อคิวเทรน ส่วนตารางยังใช้ได้ตามปกติ
+
+### โหลดน้ำหนัก pretrained
+
+โมเดล MobileNetV2, ResNet18, ResNet50 และ EfficientNet-B0 เริ่มจากน้ำหนัก ImageNet ซึ่งระบบไม่โหลดเองตอนเทรน (เซิร์ฟเวอร์อาจไม่มีอินเทอร์เน็ต) ให้โหลดมาไว้ก่อนด้วยเครื่องที่ออกเน็ตได้
+
+```powershell
+python scripts/download_pretrained.py image-torch    # ไปที่ pretrained/torch/
+python scripts/download_pretrained.py --list         # ดูว่ามีไฟล์ครบหรือยัง
+```
+
+สคริปต์ตรวจ sha256 ของไฟล์ที่โหลดและข้ามไฟล์ที่มีอยู่แล้ว ถ้าไม่มีไฟล์ ระบบแจ้ง `training.pretrained_missing` พร้อมคำสั่งนี้ ถ้าไฟล์เสียแจ้ง `training.pretrained_invalid` โมเดล `custom_cnn` เทรนจากศูนย์และไม่ต้องใช้ไฟล์
+
+### เทรนบนหน้าเว็บ
+
+1. นำเข้าภาพ แล้วเปิดชุดข้อมูลดูจำนวนภาพต่อกลุ่ม สถิติขนาดภาพ และคำเตือนของไฟล์ที่ข้าม
+2. ไปหน้าการเทรน เลือกชุดข้อมูลภาพ (เป้าหมายคือกลุ่มของภาพเสมอ) แล้วเลือกโมเดลและพารามิเตอร์: ขนาดภาพ (`img_size`), `batch_size`, `epochs`, `learning_rate`, `mode`, `pretrained`, `augment` (สุ่มพลิก/ปรับภาพ) และ `patience` (หยุดก่อนเมื่อไม่ดีขึ้น 0 = ปิด) ค่าเริ่มต้นแก้ได้ใน `config/models.yaml` หัวข้อ `image`
+3. กดเทรน ดูความคืบหน้าได้ ยกเลิกได้จริง ผลลัพธ์คือ metrics (เช่น accuracy) และรายงานแยกตามกลุ่มบนชุดทดสอบที่แยกไว้ (ค่าเริ่มต้น 20%) พร้อมประวัติ loss และ accuracy ของแต่ละ epoch เทียบหลายครั้งได้เหมือนโมเดลตาราง
+
+ค่าเริ่มต้นคือ `mode: head_only` เทรนเฉพาะชั้นสุดท้าย ที่เหลือคงน้ำหนัก ImageNet ไว้ เร็วและใช้ได้ดีกับภาพไม่มาก `fine_tune` เทรนทุกชั้น ได้ผลดีกว่าเมื่อมีภาพมากแต่ช้ากว่าหลายเท่า โดยเฉพาะบน CPU ถ้าเปิด `pretrained` ไม่ได้หรือใช้ `custom_cnn` ทุกชั้นจะถูกเทรนเสมอ
+
+- **CPU**: ใช้ได้ทุกเครื่อง แนะนำ `mobilenet_v2` หรือ `resnet18` กับ `head_only` `resnet50` และ `fine_tune` ช้ามาก
+- **GPU**: ใช้ NVIDIA GPU อัตโนมัติเมื่อ torch เห็น (`MLTP_GPU=auto`) และผู้ใช้ไม่ปิด GPU ในคำขอเทรน ถ้าไม่พบ GPU หรือ GPU ล้มก่อนเริ่ม epoch แรก (เช่น หน่วยความจำไม่พอ) ระบบเทรนใหม่บน CPU เองและบันทึกไว้ใน log `MLTP_GPU=off` บังคับใช้ CPU
+- การเทรนรันใน process แยกเช่นเดียวกับตาราง ถ้า RAM หมดจะล้มเฉพาะงานนั้น
+
+### ทำนาย
+
+- **ภาพเดียว**: เปิดโมเดลที่เทรนเสร็จ แล้วอัปโหลดภาพ (ไม่เกิน `MLTP_PREDICT_IMAGE_MAX_BYTES`) ได้กลุ่มที่เป็นไปได้สูงสุด 3 อันดับพร้อมความน่าจะเป็น (`POST /api/models/{id}/predict-image?top_k=3`) รันบน CPU เสมอ viewer ใช้ได้
+- **ทั้งชุดข้อมูลภาพ** (หรือโฟลเดอร์ที่ไม่มีกลุ่ม ซึ่งนำเข้าเป็นชุดข้อมูลแบบ flat): เป็นงานเบื้องหลัง `batch_predict_images` ต้องมีสิทธิ์ editor ขึ้นไป ใช้ GPU เมื่อพบ และถือภาพไว้ใน RAM ครั้งละ `MLTP_PREDICT_IMAGE_CHUNK_ROWS` ภาพ ดาวน์โหลดผลเป็น CSV หรือ Parquet
+
+คอลัมน์ผลของการทำนายทั้งชุด: `path` (ที่อยู่ภาพในชุดข้อมูล), `label` (เฉพาะเมื่อชุดข้อมูลมีกลุ่ม), `prediction` (กลุ่มที่ทำนาย), `probability` (ความน่าจะเป็นของกลุ่มนั้น), `probability_<กลุ่ม>` ของทุกกลุ่ม และ `error` ภาพที่อ่านไม่ได้ได้ `error = image.unreadable` โดยไม่มีผลทำนาย และงานทำต่อไปโดยไม่ล้ม ชื่อคอลัมน์ที่ซ้ำกันจะเติม `_2`
+
+ประเภทโมเดลต้องตรงกับชุดข้อมูล: โมเดลภาพใช้กับชุดข้อมูลตารางไม่ได้และกลับกัน (`training.model_not_for_dataset`, `training.wrong_model_kind`)
+
+### ไฟล์โมเดล `model.pt`
+
+โมเดลภาพบันทึกเป็น `data/runs/<id>/model.pt` เป็น dict ของตัวเลขและ tensor (สถาปัตยกรรม ชื่อกลุ่ม ขนาดภาพ ค่า normalize และ `state_dict`) ไม่ใช่ object ที่ pickle ระบบเก็บ SHA-256 ตอนเทรน และโหลดได้เมื่อ SHA-256 ตรงเท่านั้น (ไม่ตรงแจ้งว่าไฟล์เสีย) แล้วอ่านด้วย `torch.load(weights_only=True)` ดาวน์โหลดไฟล์ได้ด้วย `GET /api/models/{id}/download`
+
+### ลบและสิทธิ์
+
+- ลบชุดข้อมูลภาพ การทดลอง และโมเดลได้ที่หน้าเดิมเหมือนข้อมูลตาราง ลบไม่ได้ขณะมีงานที่ใช้อยู่ ชุดข้อมูลภาพเก็บภาพใน `data/datasets/<id>/v<n>/images/` จึงรวมอยู่ในการสำรอง `data/` และกินพื้นที่ตามขนาดภาพ
+- viewer ดูผลและทำนายภาพเดียวได้ editor นำเข้า เทรน ทำนายทั้งชุด และลบได้ owner จัดการสมาชิก
+
+### ยังไม่มี
+
+YOLO และ object detection, Grad-CAM (แผนที่ว่าโมเดลมองตรงไหน), หน้าติดป้ายกำกับภาพในแอป, การเทรนบนข้อความ เสียง สัญญาณ
+
+### Docker: CPU และ GPU
+
+image ติดตั้ง PyTorch ในขั้นตอน build และเมานต์ `pretrained/` ของเครื่องเข้า `/app/pretrained` แบบอ่านอย่างเดียว (ทั้ง `app` และ `worker`) ดังนั้นให้โหลดน้ำหนักบนเครื่องโฮสต์ก่อน (`python scripts/download_pretrained.py image-torch`)
+
+```powershell
+# CPU (ค่าเริ่มต้น)
+docker compose -f deploy/docker-compose.yml build
+docker compose -f deploy/docker-compose.yml up -d
+
+# GPU: ต้องมี NVIDIA Container Toolkit build PyTorch รุ่น CUDA 12.6 (cu126)
+docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.gpu.yml build
+docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.gpu.yml up -d
+
+# GPU รุ่น CUDA อื่นให้ตรงกับไดรเวอร์ (ดู https://pytorch.org/get-started/locally/)
+$env:TORCH_INDEX = "https://download.pytorch.org/whl/cu130"
+docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.gpu.yml build
+
+# ไม่ใช้ภาพ: image เล็กลงมาก ไม่มี PyTorch
+$env:WITH_VISION = "false"
+docker compose -f deploy/docker-compose.yml build
+```
+
+ตรวจว่าในคอนเทนเนอร์เห็น GPU: `docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.gpu.yml exec worker python -c "import torch;print(torch.cuda.is_available())"` ตัวแปร `MLTP_IMAGE_*` ใน `deploy/.env.example` ปรับได้โดยไม่ต้อง build ใหม่
+
+### แก้ปัญหา
+
+| อาการ | สาเหตุและวิธีแก้ |
+| --- | --- |
+| `training.library_missing` | ไม่ได้ติดตั้ง torch หรือ torchvision: บนเครื่องพัฒนา `pip install -e ".[vision]"` (ดูหัวข้อติดตั้ง) ใน Docker ต้อง build โดยไม่ตั้ง `WITH_VISION=false` |
+| `training.pretrained_missing` | ไม่มีไฟล์น้ำหนัก: รัน `python scripts/download_pretrained.py image-torch` (ใน Docker รันบนโฮสต์ แล้ว restart) หรือปิดตัวเลือก `pretrained` / ใช้ `custom_cnn` |
+| `training.pretrained_invalid` | ไฟล์น้ำหนักเสียหรือไม่ใช่ของโมเดลนี้: ลบไฟล์ใน `pretrained/torch/` แล้วโหลดใหม่ |
+| ไม่พบ CUDA (`torch.cuda.is_available()` เป็น `False`, เทรนบน CPU) | torch เป็นรุ่น CPU: ติดตั้งใหม่ด้วย index `cuXXX` ที่ตรงกับไดรเวอร์ (`nvidia-smi`) ตรวจว่า `MLTP_GPU` ไม่ใช่ `off` ใน Docker ต้องใช้ไฟล์ `docker-compose.gpu.yml` และมี NVIDIA Container Toolkit |
+| `image.mixed_layout` / `image.too_few_classes` / `image.class_too_small` / `image.no_images` | โครงสร้างโฟลเดอร์ไม่ตรงข้อกำหนดด้านบน |
+| `image.archive_invalid` | zip เสีย หรือใส่รหัสผ่าน |
+| `image.archive_too_large`, `image.too_large_uncompressed`, `image.too_many_files` | เกินขีดจำกัด เพิ่มค่า `MLTP_IMAGE_MAX_*` หรือแบ่งข้อมูลเป็นหลายชุด |
+| `image.too_large` (ตอนทำนายภาพเดียว) | ภาพเกิน `MLTP_PREDICT_IMAGE_MAX_BYTES` |
+| `image.unreadable` | ภาพเสีย ไม่ใช่ชนิดที่รองรับ หรือใหญ่เกิน `MLTP_IMAGE_MAX_PIXELS` |
+| เทรนล้มเพราะหน่วยความจำ | ลด `batch_size` หรือ `img_size` ลด `MLTP_IMAGE_WORKERS` |
 
 ## สำรองข้อมูล
 
@@ -91,6 +225,13 @@ python -m mltp.housekeeping.backup --keep 14      # ได้ data/backups/metad
 | `MLTP_PREDICT_CHUNK_ROWS` | 50000 | จำนวนแถวที่การทำนายทั้งตารางถือใน RAM พร้อมกัน |
 | `MLTP_PREDICT_JSON_MAX_ROWS` | 1000 | จำนวนแถวสูงสุดของ `POST /api/models/{id}/predict` |
 | `MLTP_PREDICT_IMAGE_CHUNK_ROWS` | 256 | จำนวนภาพที่การทำนายทั้ง dataset ภาพถือใน RAM พร้อมกัน |
+| `MLTP_IMAGE_MAX_ARCHIVE_BYTES` | 4 GB | ไฟล์ zip ภาพที่อัปโหลดได้ใหญ่สุด |
+| `MLTP_IMAGE_MAX_UNCOMPRESSED_BYTES` | 20 GB | ขนาดรวมสูงสุดหลังแตก zip (นับจากไบต์ที่อ่านจริง) |
+| `MLTP_IMAGE_MAX_FILES` | 200000 | จำนวนไฟล์สูงสุดในการนำเข้าภาพหนึ่งครั้ง |
+| `MLTP_IMAGE_MAX_PIXELS` | 50000000 | จำนวนพิกเซลสูงสุดของภาพหนึ่งภาพ ภาพที่เกินจะถูกข้าม |
+| `MLTP_PREDICT_IMAGE_MAX_BYTES` | 10 MB | ภาพเดี่ยวที่ส่งมาทำนายได้ใหญ่สุด |
+| `MLTP_IMAGE_WORKERS` | 2 | จำนวน process ที่โหลดภาพตอนเทรน (0 = ใช้ process เดียว) |
+| `MLTP_PRETRAINED_DIR` | `pretrained/` | โฟลเดอร์น้ำหนัก pretrained (โมเดลภาพอยู่ใน `torch/`) Docker ตั้งเป็น `/app/pretrained` |
 
 การเทรนแต่ละครั้งรันใน process แยก ยกเลิกได้จริง และถ้าโมเดลใช้ RAM เกินก็ล้มเฉพาะงานนั้น
 

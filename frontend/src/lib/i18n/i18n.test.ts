@@ -33,6 +33,31 @@ describe('dictionaries', () => {
   });
 });
 
+describe('job type labels', () => {
+  // the job types the backend registers (backend/src/mltp/jobs/registry.py)
+  const JOB_TYPES = [
+    'ingest_csv',
+    'ingest_images',
+    'profile_dataset',
+    'apply_recipe',
+    'train_model',
+    'train_image',
+    'batch_predict',
+    'batch_predict_images',
+    'fetch_connector',
+    'sleep'
+  ];
+
+  it('exist for every backend job type in every language', () => {
+    for (const locale of LOCALES) {
+      const dictionary = dictionaries[locale] as Record<string, string>;
+      for (const type of JOB_TYPES) {
+        expect(dictionary[`jobs.type.${type}`], `${locale}:${type}`).toBeTruthy();
+      }
+    }
+  });
+});
+
 describe('translate', () => {
   it('fills placeholders', () => {
     expect(translate(en, en, 'jobs.running', { count: 3 })).toBe('3 running');

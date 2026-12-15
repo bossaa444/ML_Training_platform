@@ -18,7 +18,12 @@ export const MODEL_NAMES: Record<string, string> = {
   svm: 'SVM',
   knn: 'K-Nearest Neighbors',
   naive_bayes: 'Naive Bayes',
-  neural_network: 'Neural Network (MLP)'
+  neural_network: 'Neural Network (MLP)',
+  resnet18: 'ResNet-18',
+  resnet50: 'ResNet-50',
+  mobilenet_v2: 'MobileNetV2',
+  efficientnet_b0: 'EfficientNet-B0',
+  custom_cnn: 'Custom CNN'
 };
 
 export const modelName = (id: string): string => MODEL_NAMES[id] ?? id;
@@ -32,7 +37,7 @@ export function headline(
   metrics: Record<string, number> | null
 ): { name: 'accuracy' | 'r2'; value: number } | null {
   if (!metrics) return null;
-  const name = task === 'classification' ? 'accuracy' : 'r2';
+  const name = task === 'regression' ? 'r2' : 'accuracy';
   const value = metrics[name];
   return typeof value === 'number' ? { name, value } : null;
 }
@@ -64,7 +69,7 @@ export function parseIntList(text: string): number[] | null {
 /** How different the score on the training rows and on the test rows are, as a share. */
 export function overfitGap(metrics: Record<string, number> | null, task: Task): number | null {
   if (!metrics) return null;
-  const test = metrics[task === 'classification' ? 'accuracy' : 'r2'];
+  const test = metrics[task === 'regression' ? 'r2' : 'accuracy'];
   const train = metrics.train_score;
   if (typeof test !== 'number' || typeof train !== 'number') return null;
   return train - test;

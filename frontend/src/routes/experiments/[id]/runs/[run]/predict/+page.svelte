@@ -14,6 +14,8 @@
     type ServedModel
   } from '#lib/api/serving.js';
   import Icon from '#lib/components/Icon.svelte';
+  import ImageBatchPanel from '#lib/components/ImageBatchPanel.svelte';
+  import ImagePredictPanel from '#lib/components/ImagePredictPanel.svelte';
   import IdBand from '#lib/components/IdBand.svelte';
   import ProgressBar from '#lib/components/ProgressBar.svelte';
   import { describeError, messageFor, stageLabel } from '#lib/errors.js';
@@ -30,6 +32,7 @@
   let datasets = $state<Dataset[]>([]);
   let loading = $state(true);
   let failure = $state<string | null>(null);
+  const isImage = $derived(model?.kind === 'image');
 
   let datasetId = $state<number | null>(null);
   let format = $state<OutputFormat>('csv');
@@ -43,9 +46,10 @@
     loading = true;
     failure = null;
     try {
-      const [found, list] = await Promise.all([getModel(runId), listDatasets(200)]);
+      const found = await getModel(runId);
+      // Picture models list their own datasets in the batch panel.
+      datasets = found.kind === 'image' ? [] : (await listDatasets(200)).items;
       model = found;
-      datasets = list.items;
     } catch (error) {
       failure = describeError(error);
     } finally {
@@ -134,118 +138,133 @@
       <IdBand kind="RUN" n={model.run_id} />
       {modelName(model.model_id)}
     </p>
+    {#if isImage}
+      <p class="muted">
+        {t('images.predict.meta', {
+          count: formatCount(model.classes?.length ?? 0, tag),
+          size: model.img_size ?? '–'
+        })}
+      </p>
+    {/if}
   </header>
 
-  <section aria-labelledby="h-needs">
-    <h2 id="h-needs">{t('predict.needs')}</h2>
-    <p class="muted measure">{t('predict.needs.help', { target: model.target })}</p>
-    <ul class="chips">
-      {#each model.features as feature (feature.name)}
-        <li>{feature.name}</li>
-      {/each}
-    </ul>
-  </section>
-
-  {#if canEdit()}
-    <form
-      class="form"
-      onsubmit={(event) => {
-        event.preventDefault();
-        void start();
-      }}
-    >
-      <section aria-labelledby="h-data">
-        <h2 id="h-data">{t('predict.dataset')}</h2>
-        {#if options.length === 0}
-          <p class="muted">{t('predict.dataset.none')}</p>
-        {:else}
-          <label class="field">
-            <span class="sr-only">{t('predict.dataset')}</span>
-            <select bind:value={datasetId} disabled={running}>
-              <option value={null}>{t('predict.dataset.choose')}</option>
-              {#each options as { dataset, missing } (dataset.id)}
-                <option value={dataset.id} disabled={missing.length > 0}>
-                  {dataset.name} · {formatCount(dataset.latest?.rows, tag)}
-                  {missing.length > 0
-                    ? ` · ${t('predict.dataset.missing', { columns: missing.join(', ') })}`
-                    : ''}
-                </option>
-              {/each}
-            </select>
-          </label>
-        {/if}
-        <p class="muted measure">{t('predict.dataset.help')}</p>
-        <p><a href={resolve('/datasets')}>{t('nav.datasets')}</a></p>
-      </section>
-
-      <section aria-labelledby="h-format">
-        <h2 id="h-format">{t('predict.format')}</h2>
-        <div class="choices">
-          {#each ['csv', 'parquet'] as const as kind (kind)}
-            <label class="choice">
-              <input
-                type="radio"
-                name="format"
-                value={kind}
-                bind:group={format}
-                disabled={running}
-              />
-              <span>{t(`predict.format.${kind}`)}</span>
-            </label>
-          {/each}
-        </div>
-        {#if model.classes}
-          <label class="choice">
-            <input type="checkbox" bind:checked={probabilities} disabled={running} />
-            <span>{t('predict.probabilities')}</span>
-          </label>
-        {/if}
-      </section>
-
-      {#if startError}
-        <p class="problem" role="alert">
-          <Icon name="alert" size={18} />
-          {startError}
-        </p>
-      {/if}
-
-      <div class="actions">
-        <button type="submit" class="btn btn-primary" disabled={!canStart}>
-          {starting ? t('predict.starting') : t('predict.start')}
-        </button>
-      </div>
-    </form>
-  {/if}
-
-  {#if job}
-    <section class="result" aria-live="polite" aria-labelledby="h-result">
-      {#if running}
-        <h2 id="h-result">{t('predict.running')}</h2>
-        <ProgressBar value={percent(job)} label={t('predict.running')} />
-        <div class="foot">
-          <span class="muted">{job.stage ? stageLabel(job.stage) : ''}</span>
-          {#if canEdit()}
-            <button type="button" class="btn" onclick={cancel}>{t('jobs.cancel')}</button>
-          {/if}
-        </div>
-      {:else if job.status === 'succeeded'}
-        <h2 id="h-result">{t('predict.done', { rows: formatCount(rows, tag) })}</h2>
-        <!-- A file from the API, not a page of this app. -->
-        <!-- eslint-disable svelte/no-navigation-without-resolve -->
-        <a class="btn btn-primary" href={predictionDownloadPath(job.id)} download>
-          {t('predict.download')}
-        </a>
-        <!-- eslint-enable svelte/no-navigation-without-resolve -->
-      {:else}
-        <h2 id="h-result" class="bad">
-          <Icon name="alert" size={18} />
-          {t('predict.failed')}
-        </h2>
-        {#if job.error_code}
-          <p>{messageFor({ code: job.error_code, params: {} })}</p>
-        {/if}
-      {/if}
+  {#if isImage}
+    <ImagePredictPanel {runId} {model} />
+    {#if canEdit()}
+      <ImageBatchPanel {runId} />
+    {/if}
+  {:else}
+    <section aria-labelledby="h-needs">
+      <h2 id="h-needs">{t('predict.needs')}</h2>
+      <p class="muted measure">{t('predict.needs.help', { target: model.target })}</p>
+      <ul class="chips">
+        {#each model.features as feature (feature.name)}
+          <li>{feature.name}</li>
+        {/each}
+      </ul>
     </section>
+
+    {#if canEdit()}
+      <form
+        class="form"
+        onsubmit={(event) => {
+          event.preventDefault();
+          void start();
+        }}
+      >
+        <section aria-labelledby="h-data">
+          <h2 id="h-data">{t('predict.dataset')}</h2>
+          {#if options.length === 0}
+            <p class="muted">{t('predict.dataset.none')}</p>
+          {:else}
+            <label class="field">
+              <span class="sr-only">{t('predict.dataset')}</span>
+              <select bind:value={datasetId} disabled={running}>
+                <option value={null}>{t('predict.dataset.choose')}</option>
+                {#each options as { dataset, missing } (dataset.id)}
+                  <option value={dataset.id} disabled={missing.length > 0}>
+                    {dataset.name} · {formatCount(dataset.latest?.rows, tag)}
+                    {missing.length > 0
+                      ? ` · ${t('predict.dataset.missing', { columns: missing.join(', ') })}`
+                      : ''}
+                  </option>
+                {/each}
+              </select>
+            </label>
+          {/if}
+          <p class="muted measure">{t('predict.dataset.help')}</p>
+          <p><a href={resolve('/datasets')}>{t('nav.datasets')}</a></p>
+        </section>
+
+        <section aria-labelledby="h-format">
+          <h2 id="h-format">{t('predict.format')}</h2>
+          <div class="choices">
+            {#each ['csv', 'parquet'] as const as kind (kind)}
+              <label class="choice">
+                <input
+                  type="radio"
+                  name="format"
+                  value={kind}
+                  bind:group={format}
+                  disabled={running}
+                />
+                <span>{t(`predict.format.${kind}`)}</span>
+              </label>
+            {/each}
+          </div>
+          {#if model.classes}
+            <label class="choice">
+              <input type="checkbox" bind:checked={probabilities} disabled={running} />
+              <span>{t('predict.probabilities')}</span>
+            </label>
+          {/if}
+        </section>
+
+        {#if startError}
+          <p class="problem" role="alert">
+            <Icon name="alert" size={18} />
+            {startError}
+          </p>
+        {/if}
+
+        <div class="actions">
+          <button type="submit" class="btn btn-primary" disabled={!canStart}>
+            {starting ? t('predict.starting') : t('predict.start')}
+          </button>
+        </div>
+      </form>
+    {/if}
+
+    {#if job}
+      <section class="result" aria-live="polite" aria-labelledby="h-result">
+        {#if running}
+          <h2 id="h-result">{t('predict.running')}</h2>
+          <ProgressBar value={percent(job)} label={t('predict.running')} />
+          <div class="foot">
+            <span class="muted">{job.stage ? stageLabel(job.stage) : ''}</span>
+            {#if canEdit()}
+              <button type="button" class="btn" onclick={cancel}>{t('jobs.cancel')}</button>
+            {/if}
+          </div>
+        {:else if job.status === 'succeeded'}
+          <h2 id="h-result">{t('predict.done', { rows: formatCount(rows, tag) })}</h2>
+          <!-- A file from the API, not a page of this app. -->
+          <!-- eslint-disable svelte/no-navigation-without-resolve -->
+          <a class="btn btn-primary" href={predictionDownloadPath(job.id)} download>
+            {t('predict.download')}
+          </a>
+          <!-- eslint-enable svelte/no-navigation-without-resolve -->
+        {:else}
+          <h2 id="h-result" class="bad">
+            <Icon name="alert" size={18} />
+            {t('predict.failed')}
+          </h2>
+          {#if job.error_code}
+            <p>{messageFor({ code: job.error_code, params: {} })}</p>
+          {/if}
+        {/if}
+      </section>
+    {/if}
   {/if}
 
   <section aria-labelledby="h-model">
@@ -258,9 +277,11 @@
       {t('predict.model.download')}
     </a>
     <!-- eslint-enable svelte/no-navigation-without-resolve -->
-    <p class="muted measure api">
-      {t('predict.api', { path: `POST /api/models/${model.run_id}/predict` })}
-    </p>
+    {#if !isImage}
+      <p class="muted measure api">
+        {t('predict.api', { path: `POST /api/models/${model.run_id}/predict` })}
+      </p>
+    {/if}
   </section>
 {/if}
 

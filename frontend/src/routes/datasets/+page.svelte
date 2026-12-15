@@ -4,6 +4,8 @@
   import { ApiError } from '#lib/api/client.js';
   import {
     ENCODINGS,
+    datasetKind,
+    isZipName,
     listDatasets,
     uploadCsv,
     type Dataset,
@@ -14,9 +16,12 @@
   import EmptyState from '#lib/components/EmptyState.svelte';
   import Icon from '#lib/components/Icon.svelte';
   import IdBand from '#lib/components/IdBand.svelte';
+  import ImageImportDialog from '#lib/components/ImageImportDialog.svelte';
+  import ImportMenu, { type ImportChoice } from '#lib/components/ImportMenu.svelte';
   import ProgressBar from '#lib/components/ProgressBar.svelte';
   import { describeError, messageFor, stageLabel } from '#lib/errors.js';
   import { formatBytes, formatCount, formatWhen } from '#lib/format.js';
+  import { describeWarning } from '#lib/images.js';
   import { localeTag, t } from '#lib/i18n/index.svelte.js';
   import { refreshSummary } from '#lib/jobs.svelte.js';
   import { canEdit } from '#lib/permissions.svelte.js';
@@ -37,6 +42,9 @@
   let fileInput = $state<HTMLInputElement | null>(null);
   let dragging = $state(false);
   let dragDepth = 0;
+  let importing = $state<'zip' | 'folder' | null>(null);
+  let zipFile = $state<File | null>(null);
+  let started = $state(false);
 
   /** The server refuses an upload that names no project. */
   const uploadInProject = (file: File, options: Omit<UploadOptions, 'projectId'>) => {
@@ -74,6 +82,23 @@
 
   // ---- choosing and dropping files --------------------------------------------------------
 
+  function chooseImport(choice: ImportChoice) {
+    started = false;
+    if (choice === 'table') {
+      importing = null;
+      fileInput?.click();
+    } else {
+      importing = choice;
+    }
+  }
+
+  function imported() {
+    importing = null;
+    zipFile = null;
+    started = true;
+    void load();
+  }
+
   function choose(event: Event) {
     const input = event.currentTarget as HTMLInputElement;
     queue.add(Array.from(input.files ?? []), encoding);
@@ -104,7 +129,15 @@
     event.preventDefault();
     dragDepth = 0;
     dragging = false;
-    queue.add(Array.from(event.dataTransfer?.files ?? []), encoding);
+    const files = Array.from(event.dataTransfer?.files ?? []);
+    // a zip is a set of pictures, not a table: open the picture import with it
+    if (files.length === 1 && isZipName(files[0].name)) {
+      started = false;
+      zipFile = files[0];
+      importing = 'zip';
+      return;
+    }
+    queue.add(files, encoding);
   }
 
   // load again whenever another project is picked
@@ -147,13 +180,26 @@
         hidden
         onchange={choose}
       />
-      <button type="button" class="btn btn-primary" onclick={() => fileInput?.click()}>
-        <Icon name="upload" size={18} />
-        {t('datasets.upload')}
-      </button>
+      <ImportMenu onchoose={chooseImport} />
     </div>
   {/if}
 </div>
+
+{#if canEdit() && importing}
+  <ImageImportDialog
+    mode={importing}
+    bind:file={zipFile}
+    onclose={() => ((importing = null), (zipFile = null))}
+    ondone={imported}
+  />
+{/if}
+
+{#if started}
+  <p class="notice" role="status">
+    <Icon name="check" size={16} />
+    {t('images.import.started')}
+  </p>
+{/if}
 
 {#if canEdit()}
   <details class="options">
@@ -258,6 +304,9 @@
                 >
                   <IdBand kind="DS" n={dataset.id} name={dataset.name} />
                 </a>
+                {#if datasetKind(dataset) === 'image'}
+                  <span class="kind" data-kind="image">{t('images.kind.image')}</span>
+                {/if}
                 {#if version}
                   <p class="sub" title={version.original_filename}>
                     {version.version > 1 ? `v${version.version} · ` : ''}{version.original_filename}
@@ -272,9 +321,10 @@
                     </p>
                   {/if}
                   {#each version.warnings as warning (warning)}
+                    {@const info = describeWarning(warning)}
                     <p class="warning">
                       <Icon name="alert" size={16} />
-                      <span>{t(`warning.${warning}`)}</span>
+                      <span>{t(info.key, { count: info.count ?? 0 })}</span>
                     </p>
                   {/each}
                 {/if}
@@ -424,6 +474,25 @@
     border: 0;
     background: transparent;
     font-size: var(--fs-xs);
+  }
+
+  .notice {
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+    margin-bottom: var(--s-4);
+    color: var(--c-ok);
+  }
+
+  .kind {
+    display: inline-block;
+    margin-inline-start: var(--s-2);
+    padding: 0 var(--s-2);
+    border: 1px solid var(--c-line-strong);
+    border-radius: var(--r-2);
+    color: var(--c-text-muted);
+    font-size: var(--fs-xs);
+    vertical-align: middle;
   }
 
   .warning {

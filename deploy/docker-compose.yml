@@ -4,9 +4,17 @@ x-app: &app
   build:
     context: ..
     dockerfile: deploy/Dockerfile
+    args:
+      # false = tabular-only image without PyTorch (smaller, faster build).
+      WITH_VISION: ${WITH_VISION:-true}
+      # Where PyTorch comes from. The CPU build by default; docker-compose.gpu.yml sets a CUDA one.
+      TORCH_INDEX: ${TORCH_INDEX:-https://download.pytorch.org/whl/cpu}
   image: mltp:dev
   volumes:
     - ../data:/data
+    # Pretrained image weights, read only. Download them on the host before training an image
+    # model with pretrained weights:  python scripts/download_pretrained.py image-torch
+    - ../pretrained:/app/pretrained:ro
   environment:
     MLTP_LOG_LEVEL: ${MLTP_LOG_LEVEL:-INFO}
     MLTP_LOG_FORMAT: ${MLTP_LOG_FORMAT:-json}
@@ -16,6 +24,15 @@ x-app: &app
     MLTP_SECRET_KEY: ${MLTP_SECRET_KEY:-}
     MLTP_AUTH_ENABLED: ${MLTP_AUTH_ENABLED:-true}
     MLTP_COOKIE_SECURE: ${MLTP_COOKIE_SECURE:-auto}
+    # Image classification. Same defaults as the app; change them in deploy/.env.
+    MLTP_PRETRAINED_DIR: /app/pretrained
+    MLTP_IMAGE_MAX_ARCHIVE_BYTES: ${MLTP_IMAGE_MAX_ARCHIVE_BYTES:-4294967296}
+    MLTP_IMAGE_MAX_UNCOMPRESSED_BYTES: ${MLTP_IMAGE_MAX_UNCOMPRESSED_BYTES:-21474836480}
+    MLTP_IMAGE_MAX_FILES: ${MLTP_IMAGE_MAX_FILES:-200000}
+    MLTP_IMAGE_MAX_PIXELS: ${MLTP_IMAGE_MAX_PIXELS:-50000000}
+    MLTP_PREDICT_IMAGE_MAX_BYTES: ${MLTP_PREDICT_IMAGE_MAX_BYTES:-10485760}
+    MLTP_PREDICT_IMAGE_CHUNK_ROWS: ${MLTP_PREDICT_IMAGE_CHUNK_ROWS:-256}
+    MLTP_IMAGE_WORKERS: ${MLTP_IMAGE_WORKERS:-2}
   restart: unless-stopped
 
 services:

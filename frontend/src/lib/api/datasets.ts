@@ -14,6 +14,8 @@ export interface JobBrief {
   stage: string | null;
 }
 
+export type DatasetKind = 'table' | 'image';
+
 export interface Version {
   id: number;
   dataset_id: number;
@@ -40,6 +42,8 @@ export interface Version {
 export interface Dataset {
   id: number;
   name: string;
+  /** The server defaults it to `table`; use `datasetKind()` to read it. */
+  kind?: DatasetKind;
   created_by: string | null;
   created_at: string;
   latest: Version | null;
@@ -58,6 +62,7 @@ export type EncodingChoice = (typeof ENCODINGS)[number];
 export interface DatasetDetail {
   id: number;
   name: string;
+  kind?: DatasetKind;
   created_by: string | null;
   created_at: string;
   versions: Version[];
@@ -156,16 +161,90 @@ export interface Profile {
   correlation: Correlation | null;
 }
 
-export interface ProfileState {
+export interface ProfileState<P = Profile> {
   status: 'none' | 'processing' | 'ready' | 'failed';
   progress: number;
   error_code: string | null;
   job_id: number | null;
-  profile: Profile | null;
+  profile: P | null;
 }
 
 export const getProfile = (id: number, version: number) =>
   request<ProfileState>(`/api/datasets/${id}/versions/${version}/profile`);
+
+// ---- images ---------------------------------------------------------------------------------
+
+export const datasetKind = (dataset: { kind?: DatasetKind }): DatasetKind =>
+  dataset.kind ?? 'table';
+
+export interface SizeStats {
+  min: number;
+  max: number;
+  mean: number;
+  median: number;
+}
+
+export interface ImageClassCount {
+  label: string;
+  count: number;
+}
+
+export interface ImageProfile {
+  kind: 'image';
+  images: number;
+  /** False for a flat folder of pictures: usable for prediction only. */
+  labeled: boolean;
+  classes: ImageClassCount[];
+  width: SizeStats;
+  height: SizeStats;
+  /** Picture count per format, such as `{ jpeg: 40, png: 2 }`. */
+  formats: Record<string, number>;
+  /** Pictures left out, per reason (`corrupt`, `too_large`, ...). */
+  skipped: Record<string, number>;
+}
+
+export const isImageProfile = (value: unknown): value is ImageProfile =>
+  typeof value === 'object' && value !== null && (value as { kind?: unknown }).kind === 'image';
+
+/** The profile of an image dataset. The profile is `ImageProfile` once `status` is `ready`. */
+export const getImageProfile = (id: number, version: number) =>
+  request<ProfileState<ImageProfile>>(`/api/datasets/${id}/versions/${version}/profile`);
+
+export interface ImageFolder {
+  root: number;
+  path: string;
+}
+
+/** Server folders the user may import pictures from. 403 `auth.forbidden` if there are none. */
+export const listImageFolders = () => request<ImageFolder[]>('/api/files/folders');
+
+export const importImageFolder = (body: {
+  projectId: number;
+  name: string;
+  root: number;
+  path: string;
+}) =>
+  request<UploadResult>('/api/datasets/import-images', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      project_id: body.projectId,
+      name: body.name,
+      root: body.root,
+      path: body.path
+    })
+  });
+
+export type ImageSize = 'thumb' | 'full';
+
+/** The address of one picture, for `<img src>`. `path` is relative to the dataset. */
+export const imageUrl = (
+  datasetId: number,
+  version: number,
+  path: string,
+  size: ImageSize = 'thumb'
+) =>
+  `/api/datasets/${datasetId}/versions/${version}/image?path=${encodeURIComponent(path)}&size=${size}`;
 
 export const startProfile = (id: number, version: number) =>
   request<ProfileState>(`/api/datasets/${id}/versions/${version}/profile`, { method: 'POST' });
@@ -194,6 +273,40 @@ export const isAbort = (error: unknown) =>
  * `fetch` cannot report upload progress.
  */
 export function uploadCsv(file: File, options: UploadOptions): Promise<UploadResult> {
+  const query = new URLSearchParams({
+    filename: file.name,
+    encoding: options.encoding ?? 'auto',
+    project_id: String(options.projectId)
+  });
+  return sendFile(`/api/datasets/upload?${query}`, 'text/csv', file, options);
+}
+
+export interface ImageUploadOptions {
+  projectId: number;
+  /** The dataset name. The server derives one from the file name when it is left out. */
+  name?: string;
+  onProgress?: (loaded: number, total: number) => void;
+  signal?: AbortSignal;
+}
+
+export const isZipName = (name: string) => name.toLowerCase().endsWith('.zip');
+
+/** Send a zip of class folders (`class_name/picture.jpg`) as the raw body, with progress. */
+export function uploadImagesZip(file: File, options: ImageUploadOptions): Promise<UploadResult> {
+  const query = new URLSearchParams({
+    filename: file.name,
+    project_id: String(options.projectId)
+  });
+  if (options.name) query.set('name', options.name);
+  return sendFile(`/api/datasets/upload-images?${query}`, 'application/zip', file, options);
+}
+
+function sendFile(
+  url: string,
+  contentType: string,
+  file: File,
+  options: Pick<ImageUploadOptions, 'onProgress' | 'signal'>
+): Promise<UploadResult> {
   return new Promise((resolve, reject) => {
     const { signal } = options;
     if (signal?.aborted) {
@@ -202,13 +315,8 @@ export function uploadCsv(file: File, options: UploadOptions): Promise<UploadRes
     }
 
     const xhr = new XMLHttpRequest();
-    const query = new URLSearchParams({
-      filename: file.name,
-      encoding: options.encoding ?? 'auto',
-      project_id: String(options.projectId)
-    });
-    xhr.open('POST', `/api/datasets/upload?${query}`);
-    xhr.setRequestHeader('Content-Type', 'text/csv');
+    xhr.open('POST', url);
+    xhr.setRequestHeader('Content-Type', contentType);
 
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable) options.onProgress?.(event.loaded, event.total);

@@ -123,35 +123,35 @@
 - [x] 6. Checkpoint backend
   - รัน ruff, mypy และ pytest ทั้งชุดให้ผ่าน แก้ที่พัง ถามผู้ใช้ถ้ามีคำถาม
 
-- [ ] 7. Frontend
-  - [ ] 7.1 API client, ชนิด และ i18n
+- [x] 7. Frontend
+  - [x] 7.1 API client, ชนิด และ i18n
     - `lib/api/datasets.ts`/`training.ts`/`serving.ts`: ฟังก์ชันตาม design, `Dataset.kind`, `predictImage`; คีย์ใหม่ใน `th/en/zh` (ข้อความหน้าจอ + รหัส error ใหม่ทุกตัว)
     - _Requirements: 15.1, 15.7_
-  - [ ] 7.2 หน้า datasets: นำเข้า 3 ทาง
+  - [x] 7.2 หน้า datasets: นำเข้า 3 ทาง
     - ตัวเลือก CSV / zip ภาพ / โฟลเดอร์บนเซิร์ฟเวอร์ (เลือกจาก `GET /api/files/folders`), ใช้ตัวแสดงความคืบหน้าเดิม, ซ่อนสำหรับ viewer
     - _Requirements: 15.1, 15.6_
-  - [ ] 7.3 หน้า dataset ภาพ
+  - [x] 7.3 หน้า dataset ภาพ
     - `ImageProfile`, `ImageGallery` (แบ่งหน้า, thumbnail ผ่าน `imageUrl`), ตาราง Manifest ด้วย explorer เดิม, ซ่อนปุ่ม prepare
     - _Requirements: 15.2_
-  - [ ] 7.4 ฟอร์มเทรนภาพ
+  - [x] 7.4 ฟอร์มเทรนภาพ
     - โหลดโมเดลภาพจาก `/training/models?task=image_classification`, ฟอร์มพารามิเตอร์ด้วย `ParamField`, ตัวเลือกอุปกรณ์, ข้อความเตือน CPU ช้า, แสดง `training.pretrained_missing` พร้อมคำสั่ง
     - _Requirements: 15.3_
-  - [ ] 7.5 หน้าผล run ภาพ
+  - [x] 7.5 หน้าผล run ภาพ
     - `HistoryChart` ของ loss และ accuracy ต่อ epoch ใช้ร่วมกับ metrics/matrix/per-class เดิม, หน้า compare แสดง run ภาพได้
     - _Requirements: 8.6, 15.4_
-  - [ ] 7.6 หน้า predict ภาพ
+  - [x] 7.6 หน้า predict ภาพ
     - วาง/เลือกไฟล์, ตัวอย่างภาพ, แถบความน่าจะเป็น top-k, ฟอร์ม batch เลือก dataset ภาพและรูปแบบผลลัพธ์, ลิงก์ดาวน์โหลดผล
     - _Requirements: 15.5_
-  - [ ] 7.7 vitest
+  - [x] 7.7 vitest
     - ตัวเลือกนำเข้า, หน้า dataset ภาพ (class table, gallery, ไม่มีปุ่ม prepare), ฟอร์มเทรนภาพ, แผนภูมิ history, หน้า predict (วางไฟล์ → แถบความน่าจะเป็น), viewer ไม่เห็นปุ่มแก้ไข, ข้อความ error ใหม่, ปรับ test เดิมที่กระทบ
     - รัน prettier, lint, svelte-check, vitest ทั้งชุด และ build
     - _Requirements: 15.1-15.7_
 
-- [ ] 8. Docker และเอกสาร
-  - [ ] 8.1 Dockerfile และ compose
+- [x] 8. Docker และเอกสาร
+  - [x] 8.1 Dockerfile และ compose
     - `ARG TORCH_INDEX` (ค่าเริ่มต้น CPU), ติดตั้ง extra `vision`, `docker-compose.gpu.yml` ตั้ง index ของ CUDA และคำอธิบาย (ไม่รัน Docker เอง ผู้ใช้ทดสอบ)
     - _Requirements: 14.5_
-  - [ ] 8.2 README และ architecture
+  - [x] 8.2 README และ architecture
     - ส่วนชุดภาพ: โครงสร้างโฟลเดอร์/zip, ขีดจำกัดและ settings, วิธีติดตั้ง extra และน้ำหนัก, ใช้ GPU, ขั้นตอนในหน้าเว็บ, ข้อจำกัด (ไม่มี Grad-CAM/YOLO); อัปเดต `docs/architecture.md` และบรรทัด "v1 รองรับข้อมูลตารางเท่านั้น"
     - _Requirements: 14.6_
 

@@ -4,7 +4,7 @@
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
-  import { getDataset, type DatasetDetail } from '#lib/api/datasets.js';
+  import { datasetKind, getDataset, type DatasetDetail } from '#lib/api/datasets.js';
   import {
     createRun,
     getTrainingSystem,
@@ -19,6 +19,7 @@
   import ColumnChecklist from '#lib/components/ColumnChecklist.svelte';
   import Icon from '#lib/components/Icon.svelte';
   import IdBand from '#lib/components/IdBand.svelte';
+  import ImageTrainForm from '#lib/components/ImageTrainForm.svelte';
   import ParamField from '#lib/components/ParamField.svelte';
   import { describeError } from '#lib/errors.js';
   import { kindOfType } from '#lib/explore/columns.js';
@@ -217,6 +218,8 @@
   </p>
 {:else if !canEdit()}
   <p class="muted" role="status">{t('project.readOnly')}</p>
+{:else if datasetKind(detail) === 'image'}
+  <ImageTrainForm {detail} {version} />
 {:else}
   <header class="head">
     <h1>{t('train.title')}</h1>

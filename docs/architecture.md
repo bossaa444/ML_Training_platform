@@ -1,6 +1,6 @@
 # Architecture
 
-ML Training Platform เป็น web app สำหรับ data science และ ML training กับข้อมูลจำนวนมาก
+ML Training Platform เป็น web app สำหรับ data science และ ML training กับข้อมูลตารางจำนวนมากและการจัดหมวดหมู่ภาพ (image classification) ส่วนข้อความ เสียง สัญญาณ และ YOLO ยังอยู่ใน `legacy/streamlit/`
 รายละเอียดเต็มอยู่ใน `.kiro/specs/ml-platform-web/` (requirements, design, tasks)
 
 ## ภาพรวม
@@ -17,7 +17,7 @@ flowchart LR
 ```
 
 - **API** รับคำสั่งและเสิร์ฟไฟล์ static ของ frontend ไม่รันงานหนักเอง
-- **Worker** ดึงงานจากตาราง `jobs` มารัน (ingest, profile, train, predict) แยก process จาก API
+- **Worker** ดึงงานจากตาราง `jobs` มารัน (ingest, profile, train, predict ทั้งของตารางและของภาพ) แยก process จาก API
 - **DuckDB + Parquet** ให้ query ข้อมูลที่ใหญ่กว่า RAM ได้
 - **SQLite** เก็บ metadata, คิวงาน, experiment และ run
 
@@ -34,7 +34,7 @@ flowchart LR
 | `scripts/` | สคริปต์ dev และ `download_pretrained.py` |
 | `legacy/streamlit/` | แอป Streamlit เดิม เก็บไว้อ้างอิงสำหรับโมดูลรอบถัดไป ไม่พัฒนาต่อ |
 | `data/` | ข้อมูลรันไทม์ (gitignored) |
-| `pretrained/` | น้ำหนักโมเดล pretrained (gitignored โหลดด้วย `scripts/download_pretrained.py`) |
+| `pretrained/` | น้ำหนักโมเดล pretrained (gitignored โหลดด้วย `scripts/download_pretrained.py` โมเดลภาพอยู่ใน `pretrained/torch/`) |
 
 ## Conventions
 
@@ -56,6 +56,8 @@ flowchart LR
 
 ## ใช้งานโมเดล (`backend/src/mltp/serving/`)
 
+หัวข้อนี้อธิบายโมเดลตาราง ส่วนโมเดลภาพดูหัวข้อ "ภาพ" ด้านล่าง
+
 โมเดลมีเลขเดียวกับ run (`/api/models/{run_id}`) และเปิดได้เมื่อ run สำเร็จและไฟล์ตรงกับ SHA-256 เท่านั้น
 
 | Endpoint | หน้าที่ |
@@ -71,6 +73,72 @@ flowchart LR
 - ไฟล์ที่ผู้ใช้อัปโหลดเป็น CSV เท่านั้น ระบบไม่เคย unpickle ไฟล์ที่ผู้ใช้ส่งมา
 - ถ้าคอลัมน์ไม่ครบจะได้ `training.missing_columns` พร้อมรายชื่อ ก่อนที่งานจะถูกต่อคิว
 - `GET /api/runs` กรองด้วย `status`, `model` และเรียงด้วย `sort` (`created`, `model` หรือชื่อ metric) กับ `desc`
+
+## ภาพ (`backend/src/mltp/vision/`)
+
+รองรับการจัดหมวดหมู่ภาพ (image classification) ด้วย PyTorch เท่านั้น ไม่มี object detection (YOLO), Grad-CAM หรือหน้าติดป้ายกำกับ โมดูลนี้ใช้ได้เมื่อติดตั้ง extra `vision` (`torch`, `torchvision`, `pillow`) แต่ import ได้และ catalog แสดงได้แม้ไม่มี torch เพราะ import torch เฉพาะในฟังก์ชัน ถ้าขาดจะได้ `training.library_missing` ตอนต่อคิวหรือรันงาน
+
+| ไฟล์ | หน้าที่ |
+| --- | --- |
+| `router.py` | `POST /api/datasets/upload-images` (zip), `POST /api/datasets/import-images` (โฟลเดอร์ใน `MLTP_FILES_DIRS`), `GET /api/datasets/{id}/versions/{v}/image` (ภาพย่อ JPEG 256 px หรือไฟล์เดิม), `GET /api/files/folders` |
+| `layout.py` | หา label ของแต่ละภาพจาก path (ไม่มี I/O) ตัดโฟลเดอร์ห่อชั้นเดียว นับไฟล์ที่ข้ามตามเหตุผล และตรวจจำนวนกลุ่ม/ภาพขั้นต่ำ |
+| `archive.py` | อ่าน zip แบบไม่ไว้ใจ: ไม่ใช้ `extractall` ตั้งชื่อไฟล์ปลายทางเอง นับไบต์ที่เขียนจริงเทียบ `MLTP_IMAGE_MAX_UNCOMPRESSED_BYTES` |
+| `images.py` | ตรวจภาพเดียว (ชนิดจากเนื้อไฟล์ ขนาดพิกเซลจาก header ก่อนถอดรหัส) ผลคือภาพที่ใช้ได้หรือ skip ด้วย `corrupt`, `too_large`, `unsupported` |
+| `ingest.py` | งาน `ingest_images` คัดลอกภาพที่ผ่านเข้า dataset และเขียน Manifest |
+| `profile.py` | สถิติของ Manifest: ภาพต่อกลุ่ม ขนาดกว้าง/สูง ชนิดไฟล์ (ใช้กับงาน `profile_dataset`) |
+| `catalog.py` | โมเดลที่เทรนได้ (`mobilenet_v2`, `resnet18`, `resnet50`, `efficientnet_b0`, `custom_cnn`) พารามิเตอร์ และค่าเริ่มต้นจาก `image:` ใน `config/models.yaml` |
+| `weights.py` | หาและโหลดน้ำหนัก ImageNet จาก `<MLTP_PRETRAINED_DIR>/torch/<model>.pth` ด้วย `weights_only=True` ไม่โหลดจากอินเทอร์เน็ตตอนรัน |
+| `split.py`, `data.py` | แบ่ง train/validation/test แบบ stratified (ไม่ใช้ torch) และ Dataset กับ transform ของ torchvision |
+| `spec.py`, `child.py`, `train.py`, `train_job.py` | spec ของการเทรน, process เทรน, วงเทรน และงาน `train_image` |
+| `bundle.py` | บันทึกและโหลด `model.pt` |
+| `predict.py`, `predict_job.py` | ทำนายภาพเดียว และงาน `batch_predict_images` |
+| `runtime.py`, `recovery.py`, `errors.py` | ตรวจว่ามี torch, ล้างงานภาพที่ worker ที่ตายทิ้งค้างไว้, รหัส error ของการนำเข้า |
+
+### Dataset ชนิด image และ Manifest
+
+`datasets.kind` เป็น `table` (ค่าเดิม) หรือ `image` ชุดข้อมูลภาพเก็บเป็นโฟลเดอร์ `data/datasets/<id>/v<n>/images/<ดัชนีกลุ่ม>/<k>.<นามสกุล>` (ภาพที่ไม่มีกลุ่มอยู่ใน `_/`) ชื่อไฟล์เป็นเลขที่ระบบตั้งเอง และ Manifest `data/datasets/<id>/v<n>/data.parquet` มีคอลัมน์ `path` (สัมพันธ์กับ `images/`), `label` (ว่างได้ถ้าเป็น flat), `width`, `height`, `bytes` ภาพถูกคัดลอกจึงไม่พึ่งต้นทางอีก ขั้นตอน prepare ของตารางใช้กับ dataset ภาพไม่ได้ ส่วนจำนวนไฟล์ที่ข้ามตามเหตุผลเก็บเป็น warning `image.skipped.<เหตุผล>:<จำนวน>` ของ version
+
+### ความปลอดภัยตอนนำเข้า
+
+- ไม่ใช้ `zipfile.extractall` ทุกไฟล์เขียนเป็นชื่อที่ระบบตั้ง (`<ดัชนีกลุ่ม>/<k>.<นามสกุล>`) ไม่ใช้ชื่อจาก zip
+- ข้ามรายการที่ path เป็น absolute มี drive, `..`, NUL หรือเป็น symlink (นับเป็น `unsafe_path`) ปฏิเสธ zip ที่เข้ารหัสหรือเสีย เกิน `MLTP_IMAGE_MAX_FILES` เกิน `MLTP_IMAGE_MAX_ARCHIVE_BYTES` ตอนรับ (นับระหว่างรับ stream) และเกิน `MLTP_IMAGE_MAX_UNCOMPRESSED_BYTES` ตอนอ่าน (นับจากไบต์ที่อ่านจริง ไม่เชื่อขนาดที่ zip ประกาศ)
+- โฟลเดอร์บนเซิร์ฟเวอร์ต้องผ่าน `resolve_folder` (เฉพาะใน `MLTP_FILES_DIRS`) และไม่ตาม symlink
+- ชนิดไฟล์ตรวจจากเนื้อไฟล์ (JPEG, PNG, BMP, WEBP) และภาพที่เกิน `MLTP_IMAGE_MAX_PIXELS` ถูกข้ามก่อนถอดรหัสพิกเซล
+- ถ้างานล้มหรือยกเลิก ระบบลบภาพและ Manifest ที่เขียนค้างไว้
+
+### การเทรน
+
+`POST /api/runs` กับ dataset ภาพ (task `image_classification`, target คือ `label`) ต่อคิวงาน `train_image` worker เขียน `ImageSpec` (`spec.json`) แล้วเปิด process แยก `python -m mltp.vision.child` ผ่านตัวรันเดียวกับตาราง (ยกเลิกคือ kill process) process นั้นแบ่งข้อมูลแบบ stratified เทรนด้วย AdamW และ mixed precision บน GPU (`mode=head_only` ฝึกเฉพาะชั้นสุดท้ายของโมเดล pretrained, `fine_tune` ฝึกทุกชั้น, `custom_cnn` ฝึกทุกชั้นเสมอ) โหลดภาพด้วย `MLTP_IMAGE_WORKERS` process เลือก device ด้วย `training.gpu.choose_device` (`MLTP_GPU`) และถ้า GPU ล้มก่อน epoch แรกจะเริ่มใหม่บน CPU แล้ววัดผลบนชุดทดสอบด้วย `classification_report` ชุดเดียวกับตาราง จากนั้นบันทึก `model.pt` ถ้าไม่มีน้ำหนัก pretrained ได้ `training.pretrained_missing` และถ้าไม่มี torch ได้ `training.library_missing`
+
+### ไฟล์โมเดล `model.pt`
+
+`data/runs/<id>/model.pt` เป็นไฟล์ที่ `torch.save` จาก dict ธรรมดา: `format` (1), `arch`, `classes`, `img_size`, `mean`, `std`, `num_classes`, `state_dict` ไม่มี object ที่ถูก pickle `load_image_bundle` โหลดได้เมื่อ SHA-256 ตรงกับที่เก็บไว้กับ run แล้วอ่านด้วย `torch.load(weights_only=True)` ตรวจทุกฟิลด์ (arch ต้องอยู่ใน catalog, จำนวนกลุ่มตรงกัน, น้ำหนักเข้ากับสถาปัตยกรรมแบบ strict) ถ้าไม่ตรงได้ `ModelIntegrityError`
+
+### การใช้งานโมเดลภาพ (`serving/`)
+
+โมเดลภาพใช้เลข run เดียวกับตาราง และ `serving.predict` เลือกตัวโหลดตาม task ของ run (`GET /api/models/{id}` ส่ง `kind` กับ `img_size`) ถ้าชนิดโมเดลไม่ตรงกับ dataset ได้ 409 `training.model_not_for_dataset`
+
+| Endpoint | หน้าที่ |
+| --- | --- |
+| `POST /api/models/{id}/predict-image` | ภาพเดียวเป็น raw body (ไม่เกิน `MLTP_PREDICT_IMAGE_MAX_BYTES`) ได้ top-k (`top_k` ค่าเริ่มต้น 3) รันบน CPU สิทธิ์ read (viewer ใช้ได้) |
+| `POST /api/models/{id}/predict-batch` | กับ dataset ภาพ ต่องาน `batch_predict_images` สิทธิ์ edit |
+| `GET /api/predictions/{job_id}/download` | ผลของงาน batch เป็น CSV หรือ Parquet |
+
+`batch_predict_images` อ่าน Manifest ทีละ `MLTP_PREDICT_IMAGE_CHUNK_ROWS` ภาพ ให้คะแนนเป็น torch batch เดียวและเขียนไฟล์ Parquet ย่อย แล้วรวมตอนท้าย ผลมีคอลัมน์ `path`, `label` (ถ้ามี), `prediction`, `probability`, `probability_<กลุ่ม>` และ `error` ภาพที่อ่านไม่ได้ได้ `error=image.unreadable` โดยงานไม่ล้ม
+
+### ประเภทงาน
+
+| ประเภท | ทำอะไร |
+| --- | --- |
+| `ingest_images` | นำเข้าภาพจาก zip หรือโฟลเดอร์เป็น dataset version แล้วต่อคิว `profile_dataset` |
+| `train_image` | เทรนโมเดลภาพของ run หนึ่งใน process แยก |
+| `batch_predict_images` | ทำนายทั้ง dataset version ภาพ |
+
+เมื่อ worker เริ่มใหม่ `vision.recovery` ล้างงานภาพที่ worker เดิมทิ้งไว้ครึ่งทาง (ภาพและ Manifest ที่เขียนค้าง run ที่ยังเป็น queued/running กลายเป็น failed)
+
+### Docker
+
+`deploy/Dockerfile` ติดตั้ง `torch` และ `torchvision` จาก `TORCH_INDEX` (ค่าเริ่มต้นเป็น build CPU) ก่อนคัดลอกซอร์ส แล้วติดตั้ง `.[vision]` ตั้ง `WITH_VISION=false` เพื่อข้ามทั้งหมด `docker-compose.gpu.yml` เปลี่ยน `TORCH_INDEX` เป็น CUDA (ค่าเริ่มต้น cu126) `pretrained/` ของเครื่องเมานต์เข้า `/app/pretrained` แบบอ่านอย่างเดียวและ `MLTP_PRETRAINED_DIR` ชี้ที่นั่น
 
 ## Connectors (`backend/src/mltp/connectors/`)
 
@@ -100,7 +168,8 @@ flowchart LR
 ## ความปลอดภัย
 
 - SQL ใช้ parameter เสมอ
-- ห้าม unpickle ไฟล์จากผู้ใช้ โหลดเฉพาะโมเดลที่ระบบสร้างและ hash ตรง
+- ห้าม unpickle ไฟล์จากผู้ใช้ โหลดเฉพาะโมเดลที่ระบบสร้างและ hash ตรง (โมเดลภาพไม่ใช้ pickle เลย อ่านด้วย `torch.load(weights_only=True)`)
+- zip ภาพถูกอ่านแบบไม่ไว้ใจ (ดูหัวข้อ "ความปลอดภัยตอนนำเข้า")
 - credential เข้ารหัสด้วย key จาก env และห้ามขึ้น log
 - file connector อ่านได้เฉพาะโฟลเดอร์ที่กำหนดไว้
 

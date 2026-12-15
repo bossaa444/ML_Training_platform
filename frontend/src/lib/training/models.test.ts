@@ -52,6 +52,13 @@ describe('headline', () => {
     expect(headline('regression', { accuracy: 0.9, r2: 0.7 })).toEqual({ name: 'r2', value: 0.7 });
   });
 
+  it('is accuracy for picture classification', () => {
+    expect(headline('image_classification', { accuracy: 0.8, r2: 0.1 })).toEqual({
+      name: 'accuracy',
+      value: 0.8
+    });
+  });
+
   it('is nothing for a run with no scores yet', () => {
     expect(headline('regression', null)).toBeNull();
     expect(headline('regression', { rmse: 1 })).toBeNull();

@@ -1,9 +1,22 @@
 # Use together with the base file on a host with an NVIDIA GPU and the
 # NVIDIA Container Toolkit installed:
-#   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.gpu.yml up
+#   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.gpu.yml up --build
 # Training runs in the worker, so that is the service that needs the GPU.
+#
+# This file also builds PyTorch with CUDA (the base file builds the CPU one). The default is
+# cu126, which runs on NVIDIA drivers from the CUDA 12 era. Pick the build that matches the
+# host driver (see `nvidia-smi`, top right "CUDA Version", and https://pytorch.org/get-started/locally/)
+# by setting TORCH_INDEX, for example in deploy/.env:
+#   TORCH_INDEX=https://download.pytorch.org/whl/cu130
+x-cuda-build: &cuda-build
+  args:
+    TORCH_INDEX: ${TORCH_INDEX:-https://download.pytorch.org/whl/cu126}
+
 services:
+  app:
+    build: *cuda-build
   worker:
+    build: *cuda-build
     deploy:
       resources:
         reservations:

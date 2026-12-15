@@ -6,9 +6,16 @@
   import { getDataset } from '#lib/api/datasets.js';
   import { cancelJob, followJob, type Job } from '#lib/api/jobs.js';
   import { goto } from '$app/navigation';
-  import { deleteRun, getRun, type RunDetail } from '#lib/api/training.js';
+  import {
+    deleteRun,
+    getRun,
+    imageDataInfo,
+    isImageRun,
+    type RunDetail
+  } from '#lib/api/training.js';
   import ConfirmDelete from '#lib/components/ConfirmDelete.svelte';
   import ConfusionMatrix from '#lib/components/ConfusionMatrix.svelte';
+  import HistoryChart from '#lib/components/HistoryChart.svelte';
   import Histogram from '#lib/components/Histogram.svelte';
   import Icon from '#lib/components/Icon.svelte';
   import IdBand from '#lib/components/IdBand.svelte';
@@ -28,7 +35,15 @@
   // the numbers that say most, in the order they are shown; the rest follow
   const FIRST: Record<string, string[]> = {
     classification: ['accuracy', 'balanced_accuracy', 'f1_macro', 'roc_auc'],
-    regression: ['r2', 'rmse', 'mae', 'median_abs_error']
+    regression: ['r2', 'rmse', 'mae', 'median_abs_error'],
+    image_classification: [
+      'accuracy',
+      'balanced_accuracy',
+      'f1_macro',
+      'precision_macro',
+      'recall_macro',
+      'train_score'
+    ]
   };
 
   const runId = $derived(Number(page.params.run));
@@ -149,7 +164,10 @@
 
   const gap = $derived(run ? overfitGap(run.metrics, run.task) : null);
   const report = $derived(run?.report ?? null);
-  const info = $derived(run?.data_info ?? null);
+  const images = $derived(run ? imageDataInfo(run) : null);
+  // the table description; an image run has its own, shown as `images`
+  const info = $derived(run && !isImageRun(run) ? run.data_info : null);
+  const timings = $derived(info?.timings ?? {});
   const model = $derived(run?.model_info ?? null);
   const paramEntries = $derived(Object.entries(model?.params ?? run?.params ?? {}));
 
@@ -207,7 +225,11 @@
       </div>
       <div>
         <dt>{t('run.fact.target')}</dt>
-        <dd>{run.target} ({t(`train.task.${run.task}`)})</dd>
+        <dd>
+          {#if isImageRun(run)}{t(`train.task.${run.task}`)}{:else}{run.target} ({t(
+              `train.task.${run.task}`
+            )}){/if}
+        </dd>
       </div>
       {#if run.created_by}
         <div>
@@ -297,12 +319,19 @@
           <Icon name="alert" size={16} />
           {t('run.overfit', {
             train: number(run.metrics.train_score),
-            test: number(run.metrics[run.task === 'classification' ? 'accuracy' : 'r2'])
+            test: number(run.metrics[run.task === 'regression' ? 'r2' : 'accuracy'])
           })}
         </p>
       {/if}
 
       <div class="charts">
+        {#if report?.history?.length}
+          <figure class="chart wide">
+            <h3>{t('run.images.history.title')}</h3>
+            <p class="muted measure">{t('run.images.history.help')}</p>
+            <HistoryChart history={report.history} bestEpoch={images?.best_epoch ?? null} />
+          </figure>
+        {/if}
         {#if report?.confusion_matrix}
           <figure class="chart wide">
             <h3>{t('result.confusion.title')}</h3>
@@ -384,7 +413,31 @@
     </section>
   {/if}
 
-  {#if info}
+  {#if images}
+    <section aria-labelledby="h-data">
+      <h2 id="h-data">{t('run.section.data')}</h2>
+      <ul class="plain">
+        <li>
+          {t('run.images.data', {
+            total: formatCount(images.images_total, tag),
+            train: formatCount(images.images_train, tag),
+            val: formatCount(images.images_val, tag),
+            test: formatCount(images.images_test, tag)
+          })}
+        </li>
+        <li>{t('run.images.imgSize', { size: images.img_size })}</li>
+        <li>
+          {t('run.images.bestEpoch', { epoch: images.best_epoch, total: images.epochs_run })}
+        </li>
+      </ul>
+      <h3>{t('run.images.classes')}</h3>
+      <ul class="plain classes">
+        {#each images.classes as item (item.label)}
+          <li><strong>{item.label}</strong> · {formatCount(item.count, tag)}</li>
+        {/each}
+      </ul>
+    </section>
+  {:else if info}
     <section aria-labelledby="h-data">
       <h2 id="h-data">{t('run.section.data')}</h2>
       <ul class="plain">
@@ -441,12 +494,24 @@
           <dt>{t('run.modelSize')}</dt>
           <dd>{formatBytes(model.bytes, tag)}</dd>
         </div>
+        {#if model.file}
+          <div>
+            <dt>{t('run.images.file')}</dt>
+            <dd class="mono">{model.file}</dd>
+          </div>
+        {/if}
+        {#if model.sha256}
+          <div>
+            <dt>{t('run.images.sha256')}</dt>
+            <dd class="mono">{model.sha256}</dd>
+          </div>
+        {/if}
       {/if}
     </dl>
     {#if model?.gpu_fallback}
       <p class="warn">
         <Icon name="alert" size={16} />
-        {t('run.gpuFallback')}
+        {isImageRun(run) ? t('run.images.gpuFallback') : t('run.gpuFallback')}
       </p>
     {/if}
 
@@ -464,7 +529,7 @@
       </dl>
     {/if}
 
-    {#if info && Object.keys(info.timings).length > 0}
+    {#if info && Object.keys(timings).length > 0}
       <h3>{t('run.time')}</h3>
       <dl class="facts stacked">
         {#each ['total', 'load', 'fit', 'evaluate'] as key (key)}
@@ -711,6 +776,17 @@
 
   .scroll {
     overflow-x: auto;
+  }
+
+  .mono {
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: var(--fs-xs);
+    overflow-wrap: anywhere;
+  }
+
+  .plain.classes {
+    flex-flow: row wrap;
+    gap: var(--s-1) var(--s-5);
   }
 
   .plain {
