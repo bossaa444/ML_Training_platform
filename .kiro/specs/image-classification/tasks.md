@@ -8,7 +8,7 @@
 
 ## Tasks
 
-- [ ] 1. พื้นฐาน
+- [x] 1. พื้นฐาน
   - [x] 1.1 dependency และ settings
     - เพิ่ม extra `vision` (torch, torchvision, pillow) ใน `backend/pyproject.toml`, เพิ่ม `pillow` ใน dev, mypy override สำหรับ `torch`/`torchvision` ถ้าจำเป็น ตรวจเวอร์ชันที่รองรับ Python 3.11 และ CUDA ของเครื่องจากเอกสารทางการก่อนตรึง (ค้นเว็บ)
     - เพิ่ม settings `image_max_archive_bytes`, `image_max_uncompressed_bytes`, `image_max_files`, `image_max_pixels`, `predict_image_max_bytes`, `image_workers` (env `MLTP_*` ตาม design)
@@ -24,7 +24,7 @@
     - ฐานข้อมูลที่ revision 0008 มี dataset อยู่แล้ว → 0009 ได้ `kind='table'` ทุกแถว, downgrade แล้ว upgrade ซ้ำได้
     - _Requirements: 5.1_
 
-- [ ] 2. นำเข้าชุดภาพ
+- [x] 2. นำเข้าชุดภาพ
   - [x] 2.1 `vision/layout.py` (`parse_layout`)
     - ฟังก์ชันบริสุทธิ์ตาม design: label จากโฟลเดอร์ระดับแรก, ตัดโฟลเดอร์ห่อ, flat layout, ข้ามไฟล์ซ่อน/`__MACOSX`/ไม่รองรับ, `image.mixed_layout`, กฎคลาสขั้นต่ำ (`too_few_classes`, `class_too_small`, `no_images` ผ่านฟังก์ชันตรวจแยก `check_minimums`)
     - _Requirements: 3.1-3.9_
@@ -58,7 +58,7 @@
     - zip ที่ถูกต้อง (labeled และ flat), ทุกรหัส error (`archive_invalid`, `mixed_layout`, `too_few_classes`, `class_too_small`, `no_images`, `too_many_files`, `archive_too_large`), นำเข้าโฟลเดอร์ (และ path นอก root ถูกปฏิเสธ), ยกเลิกแล้วไม่มีไฟล์ค้าง, ต้นทางถูกลบหลังนำเข้าแล้ว version ยังอยู่, endpoint ภาพ (thumb และ path ไม่อนุญาต), prepare ถูกปฏิเสธ
     - _Requirements: 1.x, 2.x, 3.x, 4.x, 5.x_
 
-- [ ] 3. การเทรน
+- [x] 3. การเทรน
   - [x] 3.1 `vision/split.py` (`stratified_split`)
     - ฟังก์ชันบริสุทธิ์: train/val/test ที่ไม่ทับซ้อน ทุกคลาสอยู่ใน train และ test, ผลคงที่ตาม seed
     - _Requirements: 7.3_
@@ -95,7 +95,7 @@
     - ชุดภาพสังเคราะห์ (Pillow, 3 คลาสสีต่างกัน, ภาพละ 32x32) เทรน `custom_cnn` บน CPU 2 epoch ผ่าน API+worker: ได้ metrics ครบ, `report.history`, `model.pt` และ sha, ผลเทียบซ้ำด้วย seed เดิมได้ split เดิม; ยกเลิกแล้วไม่มี `model.pt`; ชุด unlabeled และชนิดไม่ตรงถูกปฏิเสธ; ไม่มีไฟล์น้ำหนักเมื่อ `pretrained=true` ได้ `training.pretrained_missing`; (ถ้ามีไฟล์น้ำหนักบนเครื่อง) เทรน `resnet18` แบบ `head_only` 1 epoch
     - _Requirements: 7.x, 8.x_
 
-- [ ] 4. ทำนาย
+- [x] 4. ทำนาย
   - [x] 4.1 serving รองรับโมเดลภาพ
     - `open_model` เลือก loader ตาม `task` ผ่าน `ModelCache` เดิม; `ModelOut` เพิ่ม `kind`, `classes`, `img_size`; ตัดสินใจอุปกรณ์ทำนายตามที่วัดได้
     - _Requirements: 10.6, 10.7_
@@ -112,7 +112,7 @@
     - ภาพเดียว (top-k, ภาพเสีย, ภาพใหญ่), batch บน dataset labeled และ flat, ไฟล์ผลมีคอลัมน์ตามกำหนด, ผลบน dataset เดียวกับที่เทรนได้ใกล้เคียงกับ metrics, viewer ทำนายภาพเดียวได้แต่ batch ได้ 403
     - _Requirements: 10.x, 11.x, 12.2_
 
-- [ ] 5. ลบ สิทธิ์ และเก็บกวาด
+- [x] 5. ลบ สิทธิ์ และเก็บกวาด
   - [x] 5.1 housekeeping และ worker restart
     - ลบ dataset ภาพลบ `datasets/<id>/` ทั้งหมด (รวม `images/`), ลบ run ลบ `model.pt` และไฟล์ทำนาย, ปฏิเสธเมื่อมี job ค้าง (409), จัดการ import ที่ค้าง `processing` หลัง worker ตาย (ล้างไฟล์บางส่วน)
     - _Requirements: 13.1-13.4_
