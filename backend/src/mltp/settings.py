@@ -69,7 +69,32 @@ class Settings(BaseSettings):
     predict_json_max_rows: int = Field(
         default=1000, ge=1, description="Most rows `POST /api/models/{id}/predict` accepts."
     )
+    image_max_archive_bytes: int = Field(
+        default=4 * 1024**3, gt=0, description="Largest accepted image zip."
+    )
+    image_max_uncompressed_bytes: int = Field(
+        default=20 * 1024**3, gt=0, description="Most a zip may expand to, counted while reading."
+    )
+    image_max_files: int = Field(
+        default=200_000, ge=1, description="Most entries one image import may hold."
+    )
+    image_max_pixels: int = Field(
+        default=50_000_000, ge=1, description="Most pixels one image may have."
+    )
+    predict_image_max_bytes: int = Field(
+        default=10 * 1024**2, gt=0, description="Largest single image sent for prediction."
+    )
+    predict_image_chunk_rows: int = Field(
+        default=256, ge=1, description="Images a batch image prediction holds in RAM at once."
+    )
+    image_workers: int = Field(
+        default=2, ge=0, le=32, description="Processes that load images while training; 0 = one."
+    )
     config_dir: Path = Field(default=REPO_ROOT / "config", description="Holds models.yaml.")
+    pretrained_dir: Path = Field(
+        default=REPO_ROOT / "pretrained",
+        description="Pretrained weights, filled by scripts/download_pretrained.py.",
+    )
 
     @property
     def models_config(self) -> Path:

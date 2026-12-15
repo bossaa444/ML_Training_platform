@@ -12,6 +12,7 @@ from mltp.core.migrate import upgrade_schema
 from mltp.jobs.runner import run_job
 from mltp.jobs.service import JobService
 from mltp.settings import Settings, get_settings
+from mltp.vision.recovery import clean_stale_image_work
 
 log = logging.getLogger(__name__)
 
@@ -37,10 +38,20 @@ class Worker:
         run_job(self.service, job_id, self.settings)
         return True
 
-    def run_forever(self, stop: threading.Event) -> None:
+    def recover(self) -> int:
+        """What a worker does on start: fail jobs a dead worker left running, then clean up
+        the image versions and runs they leave behind. Returns the number of jobs failed."""
         recovered = self.service.recover_stale()
         if recovered:
             log.warning("marked %s job(s) left running by a previous worker as failed", recovered)
+        if self.settings is not None:
+            cleaned = clean_stale_image_work(self.service.engine, self.settings)
+            if cleaned:
+                log.warning("cleaned up %s image version(s) or run(s) left half done", cleaned)
+        return recovered
+
+    def run_forever(self, stop: threading.Event) -> None:
+        self.recover()
 
         in_flight: set[Future[None]] = set()
         with ThreadPoolExecutor(max_workers=self.max_concurrent) as pool:

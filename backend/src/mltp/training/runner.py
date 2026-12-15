@@ -9,13 +9,23 @@ import sys
 import threading
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from mltp.training.errors import TrainError
-from mltp.training.spec import ERROR_FILE, RESULT_FILE, TrainSpec
+from mltp.training.spec import ERROR_FILE, RESULT_FILE
 
 POLL_SECONDS = 0.2
 LOG_TAIL = 30
+TABULAR_CHILD = "mltp.training.child"
+
+
+class RunSpec(Protocol):
+    """What the runner needs of a spec: where to work and how to write it as JSON."""
+
+    @property
+    def out_dir(self) -> str: ...
+
+    def model_dump_json(self) -> str: ...
 
 
 class RunCancelled(Exception):  # noqa: N818 - a state, not an error
@@ -50,12 +60,13 @@ def _pump(stream: Any, lines: queue.Queue[str]) -> None:
 
 
 def run_in_process(
-    spec: TrainSpec,
+    spec: RunSpec,
     should_stop: Callable[[], bool],
     on_progress: Callable[[float, str], None],
     on_log: Callable[[str], None],
+    module: str = TABULAR_CHILD,
 ) -> dict[str, Any]:
-    """Run ``spec`` in a new process and return its result.
+    """Run ``spec`` in a new process (``python -m <module> spec.json``) and return its result.
 
     Raises ``RunCancelled`` if ``should_stop`` turned true (the process is killed and the files
     of the run removed), and ``TrainError`` if the run failed or the process died.
@@ -68,7 +79,7 @@ def run_in_process(
     spec_file.write_text(spec.model_dump_json(), encoding="utf-8")
 
     process = subprocess.Popen(  # noqa: S603 - this interpreter and our own module
-        [sys.executable, "-m", "mltp.training.child", str(spec_file)],
+        [sys.executable, "-m", module, str(spec_file)],
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,

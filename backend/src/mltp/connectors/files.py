@@ -59,3 +59,58 @@ def list_files(roots: list[Path], suffixes: set[str] | None = None) -> list[dict
             except OSError:
                 continue
     return found
+
+
+FOLDER_DEPTH = 3
+
+
+def resolve_folder(roots: list[Path], root_index: int, relative: str) -> Path:
+    """The real path of the folder ``relative`` inside allowed folder number ``root_index``.
+
+    ``""`` and ``"."`` mean the allowed folder itself. The check is the same as for files: join,
+    resolve, then compare with the allowed folder.
+    """
+    if not 0 <= root_index < len(roots):
+        raise ConnectorError("connector.path_not_allowed")
+    if "\x00" in relative:
+        raise ConnectorError("connector.path_not_allowed")
+    asked = Path(relative or ".")
+    if asked.is_absolute() or asked.drive or asked.root:
+        raise ConnectorError("connector.path_not_allowed")
+    base = roots[root_index].resolve()
+    target = (base / asked).resolve()
+    if target != base and not target.is_relative_to(base):
+        raise ConnectorError("connector.path_not_allowed")
+    if not target.is_dir():
+        raise ConnectorError("connector.file_not_found")
+    return target
+
+
+def list_folders(roots: list[Path]) -> list[dict[str, object]]:
+    """The folders an image import could read, as ``{"root", "path"}``; ``""`` is the root."""
+    found: list[dict[str, object]] = []
+    for index, root in enumerate(roots):
+        base = root.resolve()
+        if not base.is_dir():
+            continue
+        pending: list[tuple[Path, int]] = [(base, 0)]
+        while pending:
+            folder, depth = pending.pop(0)
+            if len(found) >= LIST_LIMIT:
+                return found
+            rel = "" if folder == base else folder.relative_to(base).as_posix()
+            found.append({"root": index, "path": rel})
+            if depth >= FOLDER_DEPTH:
+                continue
+            try:
+                children = sorted(p for p in folder.iterdir() if p.is_dir())
+            except OSError:
+                continue
+            for child in children:
+                try:
+                    if child.is_symlink() and not child.resolve().is_relative_to(base):
+                        continue
+                    pending.append((child, depth + 1))
+                except OSError:
+                    continue
+    return found

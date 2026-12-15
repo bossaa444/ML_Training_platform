@@ -9,7 +9,7 @@ from typing import Any, Literal
 
 from mltp.training.errors import TrainError
 
-Kind = Literal["int", "float", "choice", "int_list"]
+Kind = Literal["int", "float", "choice", "int_list", "bool"]
 
 
 @dataclass(frozen=True)
@@ -62,6 +62,10 @@ def check_value(spec: ParamSpec, value: Any, task: str) -> Any:
         if spec.maximum is not None and number > spec.maximum:
             raise _bad("training.param_out_of_range", spec.name, min=spec.minimum, max=spec.maximum)
         return number
+    if spec.kind == "bool":
+        if not isinstance(value, bool):
+            raise _bad("training.param_invalid", spec.name)
+        return value
     if spec.kind == "choice":
         if not isinstance(value, str) or value not in spec.choices_for(task):
             raise _bad("training.param_invalid", spec.name, allowed=list(spec.choices_for(task)))

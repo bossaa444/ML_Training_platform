@@ -153,6 +153,13 @@ def _ready_version(datasets: DatasetService, dataset_id: int, version: int) -> d
     return record
 
 
+def _require_table(datasets: DatasetService, dataset_id: int) -> None:
+    """Preparing steps work on table columns, not on an image Manifest."""
+    record = datasets.get_dataset(dataset_id)
+    if record is not None and record["kind"] == "image":
+        raise ApiError(409, "dataset.not_for_images", {"id": dataset_id})
+
+
 @router.get("/{dataset_id}/versions/{version}/rows", response_model=RowsOut)
 def get_rows(
     dataset_id: int,
@@ -236,6 +243,7 @@ def preview_prepare(
 ) -> Preview:
     """The first rows after the first ``upto`` steps, and the first step that does not work."""
     guard.dataset(dataset_id, Action.EDIT)
+    _require_table(datasets, dataset_id)
     record = _ready_version(datasets, dataset_id, version)
     return preview_recipe(
         Path(record["parquet_path"]),
@@ -262,6 +270,7 @@ def save_prepare(
     """Apply the recipe in the background and keep the result as a new version. The version it
     starts from is not changed."""
     guard.dataset(dataset_id, Action.EDIT)
+    _require_table(datasets, dataset_id)
     record = _ready_version(datasets, dataset_id, version)
     problem = validate_recipe(
         Path(record["parquet_path"]), record["columns"], body.recipe, settings.tmp_dir

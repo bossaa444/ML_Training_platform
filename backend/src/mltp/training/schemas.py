@@ -4,6 +4,9 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 Task = Literal["classification", "regression"]
+# What a stored run can hold. Requests keep ``Task``: an image run is made from an image dataset,
+# never by sending this value.
+RunTask = Literal["classification", "regression", "image_classification"]
 
 
 class JobBrief(BaseModel):
@@ -30,7 +33,7 @@ class RunCreated(BaseModel):
     run_id: int
     experiment_id: int
     job_id: int
-    task: Task
+    task: RunTask
     task_guessed: bool
 
 
@@ -42,7 +45,7 @@ class RunOut(BaseModel):
     dataset_version: int
     status: str  # queued | running | succeeded | failed | cancelled
     model_id: str
-    task: Task
+    task: RunTask
     task_guessed: bool
     target: str
     features: list[str]
@@ -121,3 +124,5 @@ class SystemOut(BaseModel):
     cpu_count: int
     memory_budget_mb: int
     libraries: dict[str, str]
+    torch: dict[str, str] | None = None
+    torchvision: str | None = None

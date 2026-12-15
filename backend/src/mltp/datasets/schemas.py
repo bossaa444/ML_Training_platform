@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel
 
@@ -44,6 +44,7 @@ class DatasetOut(BaseModel):
     id: int
     project_id: int
     name: str
+    kind: Literal["table", "image"] = "table"
     created_by: str | None
     created_at: datetime
     latest: VersionOut | None
@@ -53,6 +54,7 @@ class DatasetDetail(BaseModel):
     id: int
     project_id: int
     name: str
+    kind: Literal["table", "image"] = "table"
     created_by: str | None
     created_at: datetime
     versions: list[VersionOut]

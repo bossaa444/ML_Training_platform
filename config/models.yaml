@@ -84,43 +84,34 @@ tabular:
       learning_rate: 0.001
 image:
   default:
-    img_size:
-    - 224
-    - 224
     test_size: 0.2
     validation_split: 0.2
-    batch_size: 32
-    epochs: 10
+    seed: 42
   models:
-    mobilenetv2:
-      weights: imagenet
-      trainable: false
-      fine_tune: false
+    mobilenet_v2:
+      img_size: 224
+      epochs: 10
       learning_rate: 0.001
+      mode: head_only
+    resnet18:
+      img_size: 224
+      epochs: 10
+      learning_rate: 0.001
+      mode: head_only
     resnet50:
-      weights: imagenet
-      trainable: false
-      fine_tune: false
+      img_size: 224
+      epochs: 10
       learning_rate: 0.001
-    efficientnetb0:
-      weights: imagenet
-      trainable: false
-      fine_tune: false
+      mode: head_only
+    efficientnet_b0:
+      img_size: 224
+      epochs: 10
       learning_rate: 0.001
+      mode: head_only
     custom_cnn:
-      filters:
-      - 32
-      - 64
-      - 128
-      kernel_size: 3
-      pool_size: 2
-      dense_units: 128
-      dropout: 0.5
+      img_size: 128
+      epochs: 20
       learning_rate: 0.001
-  retrain:
-    epochs: 10
-    learning_rate: 0.0005
-    early_stopping_patience: 5
 text:
   default:
     test_size: 0.2

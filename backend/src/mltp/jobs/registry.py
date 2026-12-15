@@ -13,6 +13,9 @@ from mltp.datasets.profile_job import ProfileParams, run_profile
 from mltp.jobs.context import JobContext, JobFailure
 from mltp.serving.job import PredictParams, run_predict
 from mltp.training.train_job import TrainParams, run_train
+from mltp.vision.ingest import IngestImagesParams, run_ingest_images
+from mltp.vision.predict_job import PredictImagesParams, run_predict_images
+from mltp.vision.train_job import ImageTrainParams, run_train_image
 
 
 @dataclass(frozen=True)
@@ -49,4 +52,9 @@ REGISTRY: dict[str, JobType] = {
     "train_model": JobType("train_model", TrainParams, run_train),
     "batch_predict": JobType("batch_predict", PredictParams, run_predict),
     "fetch_connector": JobType("fetch_connector", FetchParams, run_fetch),
+    "ingest_images": JobType("ingest_images", IngestImagesParams, run_ingest_images),
+    "train_image": JobType("train_image", ImageTrainParams, run_train_image),
+    "batch_predict_images": JobType(
+        "batch_predict_images", PredictImagesParams, run_predict_images
+    ),
 }

@@ -48,7 +48,12 @@ def _check_is_text(head: bytes) -> None:
 
 
 async def save_stream(
-    chunks: AsyncIterator[bytes], destination: Path, max_bytes: int, flush_bytes: int = FLUSH_BYTES
+    chunks: AsyncIterator[bytes],
+    destination: Path,
+    max_bytes: int,
+    flush_bytes: int = FLUSH_BYTES,
+    *,
+    expect_text: bool = True,
 ) -> int:
     """Write ``chunks`` to ``destination`` and return the byte count.
 
@@ -69,7 +74,7 @@ async def save_stream(
                 total += len(chunk)
                 if total > max_bytes:
                     raise UploadError(413, "dataset.too_large", {"limit_bytes": max_bytes})
-                if not head_checked:
+                if expect_text and not head_checked:
                     head += chunk
                     if len(head) >= SNIFF_BYTES:
                         _check_is_text(head[:SNIFF_BYTES])
@@ -84,7 +89,7 @@ async def save_stream(
                 await asyncio.to_thread(handle.write, bytes(buffer))
         if total == 0:
             raise UploadError(422, "dataset.empty")
-        if not head_checked:
+        if expect_text and not head_checked:
             _check_is_text(head)
     except BaseException:
         destination.unlink(missing_ok=True)

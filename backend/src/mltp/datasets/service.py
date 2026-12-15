@@ -91,6 +91,7 @@ class DatasetService:
         encoding_choice: str,
         project_id: int,
         created_by: str | None = None,
+        kind: str = "table",
     ) -> tuple[int, int]:
         """Create a dataset and its first version. Returns (dataset_id, version_id)."""
         now = self._now()
@@ -99,6 +100,7 @@ class DatasetService:
                 conn.execute(
                     insert(datasets).values(
                         name=name[:255],
+                        kind=kind,
                         created_by=created_by,
                         created_at=now,
                         project_id=project_id,
@@ -425,6 +427,7 @@ class DatasetService:
                 "id": r["id"],
                 "name": r["name"],
                 "project_id": r["project_id"],
+                "kind": r["kind"],
                 "created_by": r["created_by"],
                 "created_at": _aware(r["created_at"]),
                 "latest": latest.get(r["id"]),
@@ -453,6 +456,7 @@ class DatasetService:
             "id": row["id"],
             "name": row["name"],
             "project_id": row["project_id"],
+            "kind": row["kind"],
             "created_by": row["created_by"],
             "created_at": _aware(row["created_at"]),
             "versions": [_public_version(v) for v in versions],

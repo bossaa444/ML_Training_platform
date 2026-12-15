@@ -12,7 +12,7 @@ from typing import Any
 from sqlalchemy import Engine, delete, select
 
 from mltp.datasets.tables import PROCESSING, dataset_versions, datasets
-from mltp.jobs.tables import jobs
+from mltp.jobs.tables import QUEUED, RUNNING, jobs
 from mltp.settings import Settings
 from mltp.training.service import TrainingService
 from mltp.training.tables import experiments, runs
@@ -45,7 +45,9 @@ def _prediction_files(engine: Engine, settings: Settings, *, run_ids: set[int]) 
     found: list[Path] = []
     with engine.connect() as conn:
         rows = conn.execute(
-            select(jobs.c.id, jobs.c.result).where(jobs.c.type == "batch_predict")
+            select(jobs.c.id, jobs.c.result).where(
+                jobs.c.type.in_(("batch_predict", "batch_predict_images"))
+            )
         ).all()
     for job_id, result in rows:
         if isinstance(result, dict) and result.get("run_id") in run_ids:
@@ -59,6 +61,28 @@ def _active_runs(training: TrainingService, run_ids: list[int]) -> bool:
         record = training.get_run(run_id)
         if record and record["status"] in ("queued", "running"):
             return True
+    return False
+
+
+def _predicting(
+    engine: Engine, *, run_ids: list[int] | None = None, dataset_id: int | None = None
+) -> bool:
+    """Is an image batch prediction waiting or running that uses these runs or this dataset?"""
+    wanted = set(run_ids or [])
+    with engine.connect() as conn:
+        rows = conn.execute(
+            select(jobs.c.params).where(
+                jobs.c.type == "batch_predict_images",
+                jobs.c.status.in_((QUEUED, RUNNING)),
+            )
+        ).scalars()
+        for params in rows:
+            if not isinstance(params, dict):
+                continue
+            if params.get("run_id") in wanted:
+                return True
+            if dataset_id is not None and params.get("dataset_id") == dataset_id:
+                return True
     return False
 
 
@@ -80,7 +104,7 @@ def delete_run(engine: Engine, settings: Settings, run_id: int) -> None:
     record = training.get_run(run_id)
     if record is None:
         raise Missing("training.run_not_found", run_id)
-    if record["status"] in ("queued", "running"):
+    if record["status"] in ("queued", "running") or _predicting(engine, run_ids=[run_id]):
         raise InUse("training.run_in_use")
     delete_runs(engine, settings, [run_id])
 
@@ -104,7 +128,7 @@ def delete_experiment(engine: Engine, settings: Settings, experiment_id: int) ->
     if training.get_experiment(experiment_id) is None:
         raise Missing("training.experiment_not_found", experiment_id)
     ids = _run_ids(engine, experiment_id=experiment_id)
-    if _active_runs(training, ids):
+    if _active_runs(training, ids) or _predicting(engine, run_ids=ids):
         raise InUse("training.run_in_use")
     delete_runs(engine, settings, ids)
     with engine.begin() as conn:
@@ -124,7 +148,11 @@ def delete_dataset(engine: Engine, settings: Settings, dataset_id: int) -> None:
     if exists is None:
         raise Missing("dataset.not_found", dataset_id)
     ids = _run_ids(engine, dataset_id=dataset_id)
-    if building is not None or _active_runs(TrainingService(engine), ids):
+    if (
+        building is not None
+        or _active_runs(TrainingService(engine), ids)
+        or _predicting(engine, run_ids=ids, dataset_id=dataset_id)
+    ):
         raise InUse("dataset.in_use")
     delete_runs(engine, settings, ids)
     with engine.begin() as conn:

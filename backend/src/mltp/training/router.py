@@ -43,6 +43,7 @@ from mltp.training.schemas import (
     SystemOut,
 )
 from mltp.training.service import SORTABLE_METRICS, TrainingService
+from mltp.vision.runtime import torch_info
 
 router = APIRouter(prefix="/api", tags=["training"])
 
@@ -109,10 +110,23 @@ def _target_summary(version: dict[str, Any], column: str, tmp_dir: Path) -> tupl
 @router.get("/training/models")
 def list_models(
     settings: Config,
-    task: Annotated[str | None, Query(pattern="^(classification|regression)$")] = None,
+    task: Annotated[
+        str | None, Query(pattern="^(classification|regression|image_classification)$")
+    ] = None,
 ) -> list[dict[str, Any]]:
     """Every model that can be trained, with its parameters and their defaults."""
+    if task == "image_classification":
+        from mltp.vision.catalog import describe_image_catalog, load_image_overrides
+
+        return describe_image_catalog(load_image_overrides(settings.models_config))
     return describe_catalog(task, load_overrides(settings.models_config))
+
+
+def _version_of(package: str) -> str | None:
+    try:
+        return metadata.version(package)
+    except metadata.PackageNotFoundError:
+        return None
 
 
 @router.get("/training/system", response_model=SystemOut)
@@ -129,6 +143,8 @@ def training_system(settings: Config) -> SystemOut:
         cpu_count=os.cpu_count() or 1,
         memory_budget_mb=settings.train_memory_budget_mb,
         libraries=libraries,
+        torch=torch_info(),
+        torchvision=_version_of("torchvision"),
     )
 
 
@@ -154,6 +170,89 @@ def suggest_task(
     return SuggestOut(task=task, reason=reason, distinct=distinct, rows=rows, column_type=type_name)  # type: ignore[arg-type]
 
 
+def _create_image_run(
+    body: RunIn,
+    version: dict[str, Any],
+    training: TrainingService,
+    datasets: DatasetService,
+    jobs: JobService,
+    settings: Settings,
+    who: str | None,
+) -> RunCreated:
+    """Queue the training of an image model. The target is always the Manifest's ``label``."""
+    from mltp.vision import runtime
+    from mltp.vision.catalog import (
+        IMAGE_CATALOG,
+        load_image_defaults,
+        load_image_overrides,
+        resolve_image_params,
+    )
+    from mltp.vision.train_job import read_classes
+    from mltp.vision.weights import DOWNLOAD_COMMAND, weights_path
+
+    if body.model not in IMAGE_CATALOG:
+        raise ApiError(
+            409, "training.model_not_for_dataset", {"model": body.model, "kind": "image"}
+        )
+    try:
+        classes = read_classes(version["parquet_path"])
+    except duckdb.Error as error:
+        raise ApiError(422, "training.dataset_unlabeled", {"id": body.dataset_id}) from error
+    if len(classes) < 2:
+        raise ApiError(422, "training.dataset_unlabeled", {"id": body.dataset_id})
+    try:
+        params = resolve_image_params(
+            body.model, body.params, load_image_overrides(settings.models_config)
+        )
+        runtime.require_torch()
+    except TrainError as error:
+        raise _refuse(error) from error
+    wants_weights = params.get("pretrained") and IMAGE_CATALOG[body.model].pretrained
+    if wants_weights and not weights_path(settings, body.model).is_file():
+        raise ApiError(
+            422,
+            "training.pretrained_missing",
+            {"model": body.model, "command": DOWNLOAD_COMMAND},
+        )
+
+    defaults = load_image_defaults(settings.models_config)
+    dataset = datasets.get_dataset(body.dataset_id)
+    name = f"{dataset['name'] if dataset else body.dataset_id} · label"
+    experiment_id = training.experiment_for(body.dataset_id, "label", name, created_by=who)
+    run_id = training.create_run(
+        experiment_id=experiment_id,
+        dataset_version=version["version"],
+        model_id=body.model,
+        task="image_classification",
+        task_guessed=False,
+        target="label",
+        features=[],
+        params=params,
+        test_size=body.test_size if body.test_size is not None else defaults["test_size"],
+        seed=body.seed if body.seed is not None else defaults["seed"],
+        use_gpu=body.use_gpu,
+        created_by=who,
+    )
+    try:
+        job_id = jobs.enqueue(
+            "train_image",
+            {"run_id": run_id},
+            created_by=who,
+            project_id=jobs.project_of_dataset(body.dataset_id),
+        )
+    except Exception:
+        training.mark_failed(run_id, "training.failed", {}, "could not queue the job")
+        raise
+    training.attach_job(run_id, job_id)
+    return RunCreated(
+        run_id=run_id,
+        experiment_id=experiment_id,
+        job_id=job_id,
+        task="image_classification",
+        task_guessed=False,
+    )
+
+
 @router.post("/runs", response_model=RunCreated, status_code=202)
 def create_run(
     body: RunIn,
@@ -167,6 +266,16 @@ def create_run(
     """Queue the training of one model. Runs on the same dataset and target form one experiment."""
     guard.dataset(body.dataset_id, Action.EDIT)
     version = _ready_version(datasets, body.dataset_id, body.version)
+    record = datasets.get_dataset(body.dataset_id)
+    is_image = record is not None and record.get("kind") == "image"
+    if is_image:
+        return _create_image_run(body, version, training, datasets, jobs, settings, who)
+    from mltp.vision.catalog import IMAGE_CATALOG
+
+    if body.model in IMAGE_CATALOG:
+        raise ApiError(
+            409, "training.model_not_for_dataset", {"model": body.model, "kind": "table"}
+        )
     names = [c["name"] for c in version["columns"]]
     if body.target not in names:
         raise ApiError(422, "training.unknown_column", {"column": body.target})

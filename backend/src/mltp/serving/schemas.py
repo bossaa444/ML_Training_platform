@@ -11,12 +11,30 @@ class FeatureOut(BaseModel):
 class ModelOut(BaseModel):
     run_id: int
     model_id: str
-    task: Literal["classification", "regression"]
+    task: Literal["classification", "regression", "image_classification"]
     target: str
     features: list[FeatureOut]
     classes: list[str] | None
     bytes: int
     sha256: str
+    kind: Literal["table", "image"] = "table"
+    img_size: int | None = None  # image models only
+
+
+class TopOut(BaseModel):
+    label: str
+    probability: float
+
+
+class ModelRef(BaseModel):
+    run_id: int
+    model_id: str
+
+
+class PredictImageOut(BaseModel):
+    top: list[TopOut]
+    classes: int
+    model: ModelRef
 
 
 class PredictIn(BaseModel):
@@ -28,7 +46,7 @@ class PredictIn(BaseModel):
 
 class PredictOut(BaseModel):
     run_id: int
-    task: Literal["classification", "regression"]
+    task: Literal["classification", "regression", "image_classification"]
     classes: list[str] | None
     predictions: list[Any]
     probabilities: list[list[float]] | None = None

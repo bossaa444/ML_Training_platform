@@ -16,7 +16,7 @@ from mltp.core.memory import peak_rss_bytes
 from mltp.datasets.query import connect, literal
 from mltp.datasets.service import DatasetService
 from mltp.jobs.context import JobContext, JobFailure
-from mltp.serving.predict import open_model, unused_name
+from mltp.serving.predict import open_table_model, unused_name
 from mltp.training.errors import TrainError
 from mltp.training.service import TrainingService
 
@@ -40,7 +40,7 @@ def output_path(predictions_dir: Path, job_id: int, fmt: str) -> Path:
 def run_predict(ctx: JobContext, params: PredictParams) -> dict[str, Any]:
     settings = ctx.settings
     try:
-        bundle = open_model(settings, TrainingService(ctx.engine), params.run_id)
+        bundle = open_table_model(settings, TrainingService(ctx.engine), params.run_id)
     except TrainError as error:
         raise JobFailure(error.code, error.detail or None) from error
 

@@ -90,6 +90,7 @@ python -m mltp.housekeeping.backup --keep 14      # ได้ data/backups/metad
 | `MLTP_CONNECTOR_TIMEOUT_SECONDS` | 30 | เวลารอต่อหนึ่งคำขอของ connector |
 | `MLTP_PREDICT_CHUNK_ROWS` | 50000 | จำนวนแถวที่การทำนายทั้งตารางถือใน RAM พร้อมกัน |
 | `MLTP_PREDICT_JSON_MAX_ROWS` | 1000 | จำนวนแถวสูงสุดของ `POST /api/models/{id}/predict` |
+| `MLTP_PREDICT_IMAGE_CHUNK_ROWS` | 256 | จำนวนภาพที่การทำนายทั้ง dataset ภาพถือใน RAM พร้อมกัน |
 
 การเทรนแต่ละครั้งรันใน process แยก ยกเลิกได้จริง และถ้าโมเดลใช้ RAM เกินก็ล้มเฉพาะงานนั้น
 

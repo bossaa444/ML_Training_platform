@@ -195,6 +195,8 @@ class TrainingService:
             )
 
     def mark_succeeded(self, run_id: int, result: dict[str, Any]) -> None:
+        # a tabular result has ``versions`` at the top, an image result inside ``model``
+        versions = result["versions"] if "versions" in result else result["model"].get("versions")
         with self.engine.begin() as conn:
             conn.execute(
                 update(runs)
@@ -204,7 +206,7 @@ class TrainingService:
                     metrics=result["metrics"],
                     report=result["report"],
                     data_info={**result["data"], "timings": result["timings"]},
-                    model_info={**result["model"], "versions": result["versions"]},
+                    model_info={**result["model"], "versions": versions},
                     model_sha256=result["model"]["sha256"],
                     error_code=None,
                     error_params=None,

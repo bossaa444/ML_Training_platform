@@ -2,6 +2,7 @@ from sqlalchemy import (
     JSON,
     BigInteger,
     Boolean,
+    CheckConstraint,
     Column,
     DateTime,
     ForeignKey,
@@ -16,8 +17,8 @@ from sqlalchemy import (
 
 metadata = MetaData()
 
-# Mirrors migrations/versions/0002_create_datasets.py, 0003, 0004 and 0008_roles_projects.py.
-# The migrations are the source of truth.
+# Mirrors migrations/versions/0002_create_datasets.py, 0003, 0004, 0008_roles_projects.py
+# and 0009_image_datasets.py. The migrations are the source of truth.
 datasets = Table(
     "datasets",
     metadata,
@@ -31,6 +32,8 @@ datasets = Table(
         ForeignKey("projects.id", ondelete="RESTRICT", name="fk_datasets_project"),
         nullable=False,
     ),
+    Column("kind", String(16), nullable=False, server_default="table"),
+    CheckConstraint("kind IN ('table', 'image')", name="ck_datasets_kind"),
     Index("ix_datasets_project", "project_id"),
 )
 

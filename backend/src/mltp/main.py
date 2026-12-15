@@ -30,6 +30,7 @@ from mltp.settings import Settings, get_settings
 from mltp.system.router import router as system_router
 from mltp.training.router import router as training_router
 from mltp.training.service import TrainingService
+from mltp.vision.router import router as images_router
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -78,6 +79,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(projects_router)
     app.include_router(jobs_router)
     app.include_router(datasets_router)
+    app.include_router(images_router)
     app.include_router(training_router)
     app.include_router(serving_router)
     app.include_router(connectors_router)

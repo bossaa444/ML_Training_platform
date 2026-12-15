@@ -1,9 +1,10 @@
-"""Use a trained model on new rows: find its file, load it safely, and predict."""
+"""Use a trained model on new rows or images: find its file, load it safely, and predict."""
 
 import threading
 from collections import OrderedDict
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import pandas as pd
 
@@ -15,6 +16,16 @@ from mltp.training.spec import MODEL_FILE
 from mltp.training.tables import SUCCEEDED
 from mltp.training.train_job import run_dir
 
+if TYPE_CHECKING:
+    from mltp.vision.bundle import ImageBundle
+
+IMAGE_TASK = "image_classification"
+Kind = Literal["table", "image"]
+
+
+def kind_of_task(task: str | None) -> Kind:
+    return "image" if task == IMAGE_TASK else "table"
+
 
 class ModelCache:
     """The few models used most recently, so a stream of small requests does not reload one file
@@ -22,16 +33,16 @@ class ModelCache:
 
     def __init__(self, size: int = 3) -> None:
         self._size = size
-        self._items: OrderedDict[tuple[str, str], ModelBundle] = OrderedDict()
+        self._items: OrderedDict[tuple[str, str], Any] = OrderedDict()
         self._lock = threading.Lock()
 
-    def get(self, path: Path, sha256: str) -> ModelBundle:
+    def get(self, path: Path, sha256: str, loader: Callable[[Path, str], Any] = load_bundle) -> Any:
         key = (str(path), sha256)
         with self._lock:
             if key in self._items:
                 self._items.move_to_end(key)
                 return self._items[key]
-        bundle = load_bundle(path, sha256)  # slow, so outside the lock
+        bundle = loader(path, sha256)  # slow, so outside the lock
         with self._lock:
             self._items[key] = bundle
             while len(self._items) > self._size:
@@ -39,8 +50,16 @@ class ModelCache:
         return bundle
 
 
-def model_path(settings: Settings, run_id: int) -> Path:
-    return run_dir(settings.runs_dir, run_id) / MODEL_FILE
+def model_file_name(task: str | None) -> str:
+    if kind_of_task(task) == "image":
+        from mltp.vision.spec import MODEL_FILE as IMAGE_MODEL_FILE
+
+        return IMAGE_MODEL_FILE
+    return MODEL_FILE
+
+
+def model_path(settings: Settings, run_id: int, task: str | None = None) -> Path:
+    return run_dir(settings.runs_dir, run_id) / model_file_name(task)
 
 
 def open_model(
@@ -48,20 +67,54 @@ def open_model(
     service: TrainingService,
     run_id: int,
     cache: ModelCache | None = None,
-) -> ModelBundle:
-    """The model of a finished run, but only if its file is the one that was saved."""
+    expect: Kind | None = None,
+) -> "ModelBundle | ImageBundle":
+    """The model of a finished run, but only if its file is the one that was saved.
+
+    The loader follows the run's task: an image run is read with the image loader, any other with
+    the table loader. ``expect`` refuses a run of the other kind (``training.wrong_model_kind``)
+    before any file is read.
+    """
     run = service.get_internal(run_id)
     if run is None:
         raise TrainError("training.run_not_found", {"id": run_id})
+    kind = kind_of_task(run["task"])
+    if expect is not None and kind != expect:
+        raise TrainError("training.wrong_model_kind", {"id": run_id, "kind": kind})
     if run["status"] != SUCCEEDED or not run["model_sha256"]:
         raise TrainError("training.model_unavailable", {"id": run_id})
-    path = model_path(settings, run_id)
+    path = model_path(settings, run_id, run["task"])
+    loader: Callable[[Path, str], Any] = load_bundle
+    if kind == "image":
+        from mltp.vision.bundle import load_image_bundle
+
+        loader = load_image_bundle
     try:
         if cache is not None:
-            return cache.get(path, run["model_sha256"])
-        return load_bundle(path, run["model_sha256"])
+            return cache.get(path, run["model_sha256"], loader)  # type: ignore[no-any-return]
+        return loader(path, run["model_sha256"])  # type: ignore[no-any-return]
     except ModelIntegrityError as error:
         raise TrainError("training.model_corrupt", {"id": run_id}, str(error)) from error
+
+
+def open_table_model(
+    settings: Settings,
+    service: TrainingService,
+    run_id: int,
+    cache: ModelCache | None = None,
+) -> ModelBundle:
+    bundle = open_model(settings, service, run_id, cache, expect="table")
+    return cast(ModelBundle, bundle)
+
+
+def open_image_model(
+    settings: Settings,
+    service: TrainingService,
+    run_id: int,
+    cache: ModelCache | None = None,
+) -> "ImageBundle":
+    bundle = open_model(settings, service, run_id, cache, expect="image")
+    return bundle  # type: ignore[return-value]
 
 
 def probability_names(bundle: ModelBundle) -> list[str]:

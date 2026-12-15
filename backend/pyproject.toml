@@ -35,7 +35,12 @@ dependencies = [
 postgresql = ["psycopg[binary]>=3.2"]
 mysql = ["pymysql>=1.1"]
 mssql = ["pyodbc>=5.1"]
+# Image classification. `pip install ".[vision]"` pulls the default build from PyPI (CUDA on
+# Linux, CPU on Windows). For another build, install torch and torchvision first with
+# `--index-url https://download.pytorch.org/whl/<cpu|cuXXX>`, then this extra.
+vision = ["torch>=2.4", "torchvision>=0.19", "pillow>=10"]
 dev = [
+  "pillow>=10",
   "pytest>=8",
   "hypothesis>=6.100",
   "ruff>=0.8",
